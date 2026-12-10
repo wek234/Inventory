@@ -1,9 +1,10 @@
 <div id="attributs" class="stack">
   <% if (it.attrs.defs.length) { %>
   <div class="form-grid">
-    <% for (const d of it.attrs.defs) { const err = it.errors['attr_' + d.id]; const fid = 'attr_' + d.id; %>
+    <% for (const d of it.attrs.defs) { const err = it.errors['attr_' + d.id]; const fid = 'attr_' + d.id; const sug = (it.suggest || {})[d.id] || []; const ph = sug.length ? 'ex. ' + sug.slice(0, 3).join(', ') : ''; %>
     <div class="field">
-      <label for="<%= fid %>"><%= d.name %><% if (d.unit) { %> <span class="muted">(<%= d.unit %>)</span><% } %></label>
+      <label for="<%= fid %>"><%= d.name %><% if (d.unit) { %> <span class="muted">(<%= d.unit %>)</span><% } %><% if (d.optional) { %> <span class="opt">facultatif</span><% } else { %> <span class="req" title="comptée dans la complétude">*</span><% } %></label>
+      <% if (sug.length) { %><datalist id="dl_<%= fid %>"><% for (const o of sug) { %><option value="<%= o %>"></option><% } %></datalist><% } %>
       <% if (d.type === 'select') { %>
         <select id="<%= fid %>" name="<%= fid %>" class="<%= err ? 'invalid' : '' %>">
           <option value=""></option>
@@ -21,9 +22,9 @@
       <% } else if (d.type === 'url') { %>
         <input id="<%= fid %>" name="<%= fid %>" type="text" inputmode="url" value="<%= d.raw %>" maxlength="2000" placeholder="https://…" class="<%= err ? 'invalid' : '' %>">
       <% } else if (d.type === 'number') { %>
-        <input id="<%= fid %>" name="<%= fid %>" type="text" inputmode="decimal" value="<%= d.raw %>" class="<%= err ? 'invalid' : '' %>">
+        <input id="<%= fid %>" name="<%= fid %>" type="text" inputmode="decimal" value="<%= d.raw %>" class="<%= err ? 'invalid' : '' %>"<%~ sug.length ? ' list="dl_' + fid + '" autocomplete="off"' : '' %> placeholder="<%= ph %>">
       <% } else { %>
-        <input id="<%= fid %>" name="<%= fid %>" type="text" value="<%= d.raw %>" maxlength="5000" class="<%= err ? 'invalid' : '' %>">
+        <input id="<%= fid %>" name="<%= fid %>" type="text" value="<%= d.raw %>" maxlength="5000" class="<%= err ? 'invalid' : '' %>"<%~ sug.length ? ' list="dl_' + fid + '" autocomplete="off"' : '' %> placeholder="<%= ph %>">
       <% } %>
       <% if (err) { %><span class="err"><%= err %></span><% } %>
     </div>
@@ -34,7 +35,7 @@
   <% } %>
 
   <div>
-    <div class="label">Caractéristiques libres (propres à cet objet)</div>
+    <div class="label">Caractéristiques libres (propres à cet objet) <span class="opt">facultatif</span></div>
     <div class="attr-row attr-head"><span>Nom</span><span>Type</span><span>Unité</span><span>Valeur</span><span></span></div>
     <div id="libres">
       <% it.attrs.free.forEach((row, i) => { %><%~ include('/items/_free_row', { row, i, error: it.errors['free_' + i], freeTypes: it.freeTypes, h: it.h }) %><% }) %>

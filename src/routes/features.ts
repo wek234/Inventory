@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { db } from '../db.js';
 import { sql } from 'kysely';
-import { wordStart, wordStartPattern, matchesWordStart } from '../services/search.js';
+import { wordStart, wordStartPattern, matchesWordStart, searchTerms } from '../services/search.js';
 import { config } from '../config.js';
 import { render, redirect, setFlash } from '../views.js';
 import { loadTree } from '../services/tree.js';
@@ -273,14 +273,14 @@ export async function featureRoutes(app: FastifyInstance) {
     const q = str(req.query as Body, 'q', 100);
     const out: { type: string; label: string; sub?: string; href: string }[] = [];
     if (q) {
-      const pat = wordStartPattern(q);
+      const terms = searchTerms(q);
       const admin = req.user?.role === 'admin';
       const [cats, locs] = await Promise.all([loadTree('categories'), loadTree('locations')]);
       const items = await db
         .selectFrom('items')
         .select(['id', 'name', 'brand', 'model', 'serial', 'location_id'])
         .where('deleted_at', 'is', null)
-        .where((eb) => eb.or([wordStart(eb.ref('name'), pat), wordStart(eb.ref('brand'), pat), wordStart(eb.ref('model'), pat), wordStart(eb.ref('serial'), pat)]))
+        .where((eb) => eb.and(terms.map((t) => { const pat = wordStartPattern(t); return eb.or([wordStart(eb.ref('name'), pat), wordStart(eb.ref('brand'), pat), wordStart(eb.ref('model'), pat), wordStart(eb.ref('serial'), pat)]); })))
         .orderBy('name')
         .limit(8)
         .execute();
@@ -289,12 +289,12 @@ export async function featureRoutes(app: FastifyInstance) {
       for (const l of locs.flat.filter((e) => matchesWordStart(e.name, q)).slice(0, 4)) out.push({ type: 'Emplacement', label: l.name, sub: l.path, href: admin ? `/emplacements/${l.id}` : `/objets?loc=${l.id}` });
       for (const c of cats.flat.filter((e) => matchesWordStart(e.name, q)).slice(0, 4)) out.push({ type: 'Catégorie', label: c.name, sub: c.path, href: admin ? `/categories/${c.id}` : `/objets?cat=${c.id}` });
       if (admin) {
-        const people = await db.selectFrom('people').select(['id', 'name']).where(wordStart(sql.ref('name'), pat)).orderBy('name').limit(4).execute();
+        const people = (await db.selectFrom('people').select(['id', 'name']).orderBy('name').execute()).filter((p) => matchesWordStart(p.name, q)).slice(0, 4);
         for (const p of people) out.push({ type: 'Personne', label: p.name, href: `/personnes/${p.id}` });
       }
       const pages: [string, string, boolean][] = [
         ['Tableau de bord', '/', true], ['Objets', '/objets', true], ['Nouvel objet', '/objets/nouveau', admin],
-        ['Paramètres', '/parametres', admin], ['Catégories', '/categories', admin], ['Emplacements', '/emplacements', admin], ['Statuts', '/statuts', admin],
+        ['Paramètres', '/parametres', admin], ['Catégories', '/categories', admin], ['Emplacements', '/emplacements', admin], ['Statuts', '/statuts', admin], ['Marques', '/marques', admin],
         ['Administration', '/administration', admin], ['Comptes', '/administration/comptes', admin], ['Personnes', '/personnes', admin],
         ['Rangement (scanner)', '/rangement', admin], ['Historique', '/historique', admin], ['Import', '/import', admin], ['Export', '/export', admin],
         ['Corbeille', '/corbeille', admin], ['Mon compte', '/compte', true],

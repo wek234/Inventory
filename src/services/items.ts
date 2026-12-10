@@ -3,7 +3,7 @@ import { sql } from 'kysely';
 import { db } from '../db.js';
 import { Tree, descendantIds } from './tree.js';
 import { escapeLike, id as toId } from './forms.js';
-import { wordStart, wordStartPattern } from './search.js';
+import { searchTerms, wordStart, wordStartPattern } from './search.js';
 
 export interface ItemFilters {
   q: string;
@@ -20,6 +20,7 @@ export interface ItemFilters {
   manque: '' | 'photo' | 'serie' | 'carac'; // fiches incomplètes
   etiquette: '' | 'jamais'; // étiquette jamais imprimée
   personne: number | 'none' | 'any' | null; // attribution
+  marque: string; // marque exacte (lien depuis la page d'une marque)
   caracIds?: number[]; // calculé par resolveFilters pour manque=carac
 }
 
@@ -66,6 +67,7 @@ export function parseFilters(q: Record<string, unknown>): ItemFilters {
     dir: s('dir') === 'desc' ? 'desc' : 'asc',
     manque: (['photo', 'serie', 'carac'].includes(s('manque')) ? s('manque') : '') as ItemFilters['manque'],
     etiquette: s('etiquette') === 'jamais' ? 'jamais' : '',
+    marque: s('marque', 120),
     personne: ['none', 'any'].includes(s('personne')) ? (s('personne') as 'none' | 'any') : toId(q.personne),
     ids: [...new Set(s('ids', 20000).split(',').map((x) => toId(x)).filter((x): x is number => x !== null))].slice(0, 2000),
   };
@@ -85,13 +87,14 @@ export function filterParams(f: ItemFilters): Record<string, string | number | n
     manque: f.manque || null,
     etiquette: f.etiquette || null,
     personne: f.personne,
+    marque: f.marque || null,
     sort: f.sort === 'name' ? null : f.sort,
     dir: f.dir === 'asc' ? null : f.dir,
   };
 }
 
 export function hasFilters(f: ItemFilters) {
-  return !!(f.q || f.cat || f.loc || f.status || f.attr || f.lot || f.manque || f.etiquette || f.personne);
+  return !!(f.q || f.cat || f.loc || f.status || f.attr || f.lot || f.manque || f.etiquette || f.personne || f.marque);
 }
 
 export function buildItemQuery(f: ItemFilters, catTree: Tree, locTree: Tree) {
@@ -132,8 +135,9 @@ export function buildItemQuery(f: ItemFilters, catTree: Tree, locTree: Tree) {
   qb = qb.where('items.deleted_at', 'is', null);
   if (f.ids.length) return qb.where('items.id', 'in', f.ids);
 
-  if (f.q) {
-    const pat = wordStartPattern(f.q);
+  // Chaque mot doit commencer un mot d'au moins un champ : « dell xps » trouve marque Dell + modèle XPS 13.
+  for (const term of searchTerms(f.q)) {
+    const pat = wordStartPattern(term);
     qb = qb.where((eb) =>
       eb.or([
         wordStart(eb.ref('items.name'), pat),
@@ -145,6 +149,8 @@ export function buildItemQuery(f: ItemFilters, catTree: Tree, locTree: Tree) {
       ]),
     );
   }
+  if (f.marque === 'none') qb = qb.where((eb) => eb.or([eb('items.brand', 'is', null), eb('items.brand', '=', '')]));
+  else if (f.marque) qb = qb.where(sql<boolean>`items.brand COLLATE utf8mb4_bin = ${f.marque}`);
   if (f.cat === 'none') qb = qb.where('items.category_id', 'is', null);
   else if (f.cat) qb = qb.where('items.category_id', 'in', descendantIds(catTree, f.cat).concat([-1]));
   if (f.loc === 'none') qb = qb.where('items.location_id', 'is', null);

@@ -1,6 +1,7 @@
 // API REST JSON (préfixe /api/v1), authentifiée par jeton : « Authorization: Bearer inv_… ».
 // Jeton « lecture » : GET uniquement. Jeton « écriture » (administrateurs) : création, modification, corbeille.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { resolveBrand, ensureBrand, cleanBrand } from '../services/brands.js';
 import { db, AttrType } from '../db.js';
 import { loadTree, Tree } from '../services/tree.js';
 import { effectiveDefs, parseValue, displayValue, replaceItemValues, ValueInput, isAttrType } from '../services/attributes.js';
@@ -124,6 +125,18 @@ async function currentValues(itemId: number): Promise<ValueInput[]> {
 
 const apiAudit = (req: FastifyRequest, itemId: number, action: string, summary: string) => audit(req, 'objet', itemId, action, `${summary} (API)`);
 
+// Marque : même mot à la casse près qu'une marque connue → orthographe de référence (pas de question possible par l'API).
+async function canonicalBrand(row: Record<string, unknown>) {
+  if (typeof row.brand !== 'string') return;
+  const b = cleanBrand(row.brand);
+  if (!b) {
+    row.brand = null;
+    return;
+  }
+  const r = await resolveBrand(b);
+  row.brand = r?.caseFixed ? r.name : b;
+}
+
 export async function apiRoutes(app: FastifyInstance) {
   app.get('/', async () => ({
     api: 'Inventaire',
@@ -172,10 +185,12 @@ export async function apiRoutes(app: FastifyInstance) {
     const v = await readValues(body, (r.row.category_id as number) ?? null, cats, []);
     const errors = [...r.errors, ...v.errors];
     if (errors.length) return bad(reply, errors.join(' ; '), 422);
+    await canonicalBrand(r.row);
     const newId = await db.transaction().execute(async (trx) => {
       const ins = await trx.insertInto('items').values(r.row as any).executeTakeFirstOrThrow();
       const nid = Number(ins.insertId);
       await replaceItemValues(trx, nid, v.values);
+      await ensureBrand((r.row.brand as string | null) ?? null, trx);
       return nid;
     });
     await apiAudit(req, newId, 'creation', `Création de « ${r.row.name} »`);
@@ -193,9 +208,11 @@ export async function apiRoutes(app: FastifyInstance) {
     const v = await readValues(body, categoryId, cats, await currentValues(cur.id));
     const errors = [...r.errors, ...v.errors];
     if (errors.length) return bad(reply, errors.join(' ; '), 422);
+    await canonicalBrand(r.row);
     await db.transaction().execute(async (trx) => {
       if (Object.keys(r.row).length) await trx.updateTable('items').set(r.row as any).where('id', '=', cur.id).execute();
       if (v.changed) await replaceItemValues(trx, cur.id, v.values);
+      if ('brand' in r.row) await ensureBrand((r.row.brand as string | null) ?? null, trx);
     });
     await apiAudit(req, cur.id, 'modification', `Modification de « ${(r.row.name as string) ?? cur.name} » : ${[...Object.keys(body)].join(', ')}`);
     return itemJson(cur.id, cats, locs);

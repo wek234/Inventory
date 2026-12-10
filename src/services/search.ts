@@ -19,6 +19,11 @@ function charPattern(ch: string): string {
   return /[\\^$.|?*+()[\]{}\-\/#]/.test(ch) ? '\\' + ch : ch;
 }
 
+/** Mots de la recherche : « dell xps » donne [dell, xps]. Chaque mot doit être trouvé, dans n'importe quel champ. */
+export function searchTerms(q: string): string[] {
+  return [...new Set(q.trim().split(/\s+/).filter(Boolean))].slice(0, 10);
+}
+
 /** Motif PCRE (MariaDB REGEXP) : le texte cherché au début d'un mot. */
 export function wordStartPattern(q: string): string {
   const t = q.trim().replace(/\s+/g, ' ');
@@ -32,10 +37,11 @@ export function wordStart(col: Expression<unknown> | RawBuilder<unknown>, patter
 
 const strip = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '');
 
-/** Même règle côté serveur, pour filtrer des listes déjà chargées (emplacements, catégories, pages). */
+/** Même règle côté serveur, pour filtrer des listes déjà chargées (emplacements, catégories, pages) :
+ *  chaque mot de la recherche doit commencer un mot du texte. */
 export function matchesWordStart(text: string, q: string): boolean {
-  const t = strip(q.trim().replace(/\s+/g, ' '));
-  if (!t) return false;
-  const esc = t.replace(/[\\^$.|?*+()[\]{}]/g, '\\$&').replace(/ /g, '\\s+');
-  return new RegExp('(?<![\\p{L}\\p{N}])' + esc, 'iu').test(strip(text));
+  const terms = searchTerms(strip(q));
+  if (!terms.length) return false;
+  const t = strip(text);
+  return terms.every((w) => new RegExp('(?<![\\p{L}\\p{N}])' + w.replace(/[\\^$.|?*+()[\]{}]/g, '\\$&'), 'iu').test(t));
 }

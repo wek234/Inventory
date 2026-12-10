@@ -26,6 +26,7 @@ const ENTITY_LABELS: Record<string, string> = {
   connexion: 'Connexions',
   compte: 'Compte',
   personne: 'Personnes',
+  marque: 'Marques',
 };
 
 async function qrSvg(url: string) {

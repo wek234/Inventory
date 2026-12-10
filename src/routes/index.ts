@@ -8,6 +8,7 @@ import { adminRoutes } from './admin.js';
 import { securityRoutes } from './security.js';
 import { featureRoutes } from './features.js';
 import { apiRoutes } from './api.js';
+import { brandRoutes } from './brands.js';
 
 export async function registerRoutes(app: FastifyInstance) {
   await app.register(miscRoutes);
@@ -18,5 +19,6 @@ export async function registerRoutes(app: FastifyInstance) {
   await app.register(adminRoutes);
   await app.register(securityRoutes);
   await app.register(featureRoutes);
+  await app.register(brandRoutes);
   await app.register(apiRoutes, { prefix: '/api/v1' });
 }

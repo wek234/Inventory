@@ -28,7 +28,7 @@
   const tools = it.canEdit ? [
     ['/rangement', 'Rangement', 'scan'], ['/corbeille', 'Corbeille', 'trash'], ['/historique', 'Historique', 'history'], ['/import', 'Import', 'import'], ['/export', 'Export', 'export'],
   ] : [];
-  const settingsActive = ['/parametres', '/categories', '/emplacements', '/statuts'].some(under);
+  const settingsActive = ['/parametres', '/categories', '/emplacements', '/statuts', '/marques'].some(under);
   const adminActive = ['/administration', '/personnes'].some(under);
   const uname = it.user ? it.user.username : '';
   const toolsOpen = tools.some((t) => under(t[0]));

@@ -8,30 +8,43 @@
 </div>
 <% if (it.duplicateOf) { %><div class="flash info">Copie de <a href="/objets/<%= it.duplicateOf.id %>"><%= it.duplicateOf.name %></a> : vérifiez les informations, rien n’est enregistré avant « Créer l’objet ». Le n° de série, les photos et les documents ne sont pas copiés.</div><% } %>
 <% if (Object.keys(it.errors).length) { %><div class="flash erreur" role="alert">Le formulaire contient des erreurs : vérifiez les champs signalés.</div><% } %>
+<% if (it.brandSuggestion) { %><div class="flash info" role="alert">Vérifiez l’orthographe de la marque avant d’enregistrer.</div><% } %>
 <form method="post" action="<%= it.itemId ? '/objets/' + it.itemId : '/objets' %>" class="stack" novalidate>
   <input type="hidden" name="_csrf" value="<%= it.csrf %>">
+  <p class="form-legend"><span class="req">*</span> information attendue, comptée dans la complétude de la fiche. Seul le nom est indispensable pour enregistrer ; le reste est facultatif.</p>
   <section class="card">
     <div class="card-head"><h2>Identité</h2></div>
     <div class="card-body form-grid">
       <div class="field full">
-        <label for="name">Nom <span class="muted">(obligatoire)</span></label>
-        <input id="name" name="name" type="text" value="<%= it.item.name %>" required maxlength="200" class="<%= it.errors.name ? 'invalid' : '' %>" autofocus>
+        <label for="name">Nom <span class="req" title="obligatoire">*</span></label>
+        <input id="name" name="name" type="text" value="<%= it.item.name %>" required maxlength="200" class="<%= it.errors.name ? 'invalid' : '' %>" placeholder="ex. Ampli du salon, Portable de travail" <%= it.brandSuggestion ? '' : 'autofocus' %>>
         <% if (it.errors.name) { %><span class="err"><%= it.errors.name %></span><% } %>
       </div>
       <div class="field">
-        <label for="brand">Marque</label>
-        <input id="brand" name="brand" type="text" value="<%= it.item.brand %>" maxlength="120">
+        <label for="brand">Marque <span class="opt">facultatif</span></label>
+        <input id="brand" name="brand" type="text" value="<%= it.item.brand %>" maxlength="120" list="brand-list" autocomplete="off" placeholder="ex. Denon, Dell" class="<%= it.brandSuggestion ? 'invalid' : '' %>">
+        <datalist id="brand-list"><% for (const b of it.brands) { %><option value="<%= b %>"></option><% } %></datalist>
+        <% if (it.brandSuggestion) { const s = it.brandSuggestion; %>
+        <div class="brand-suggest" role="group" aria-label="Orthographe de la marque">
+          <span>« <strong><%= s.typed %></strong> » ressemble à la marque « <strong><%= s.suggestion %></strong> ».</span>
+          <input type="hidden" name="brand_suggested" value="<%= s.suggestion %>">
+          <input type="hidden" name="brand_kept" value="<%= s.typed %>">
+          <button class="btn btn-sm btn-primary" type="submit" name="brand_choice" value="use">Utiliser « <%= s.suggestion %> »</button>
+          <button class="btn btn-sm" type="submit" name="brand_choice" value="keep">Garder « <%= s.typed %> »</button>
+        </div>
+        <% } else { %><span class="hint">Les majuscules sont corrigées automatiquement d’après les marques connues.</span><% } %>
       </div>
       <div class="field">
-        <label for="model">Modèle</label>
-        <input id="model" name="model" type="text" value="<%= it.item.model %>" maxlength="200">
+        <label for="model">Modèle <span class="opt">facultatif</span></label>
+        <input id="model" name="model" type="text" value="<%= it.item.model %>" maxlength="200" placeholder="ex. PMA-720AE, Latitude 5530">
       </div>
       <div class="field">
-        <label for="serial">N° de série</label>
-        <input id="serial" name="serial" type="text" value="<%= it.item.serial %>" maxlength="120">
+        <label for="serial">N° de série <span class="req" title="compté dans la complétude">*</span></label>
+        <input id="serial" name="serial" type="text" value="<%= it.item.serial %>" maxlength="120" placeholder="ex. 5CG1234XYZ" autocomplete="off">
+        <span class="hint">S’il n’y en a pas, marquez-le « sans objet » sur la fiche.</span>
       </div>
       <div class="field">
-        <label for="quantity">Quantité</label>
+        <label for="quantity">Quantité <span class="opt">facultatif</span></label>
         <input id="quantity" name="quantity" type="number" min="1" step="1" value="<%= it.item.quantity %>" class="<%= it.errors.quantity ? 'invalid' : '' %>">
         <span class="hint">Au-delà de 1, la fiche est un lot (ex. 12 câbles XLR).</span>
         <% if (it.errors.quantity) { %><span class="err"><%= it.errors.quantity %></span><% } %>
@@ -43,7 +56,7 @@
     <div class="card-head"><h2>Classement</h2></div>
     <div class="card-body form-grid">
       <div class="field">
-        <label for="category_id">Catégorie</label>
+        <label for="category_id">Catégorie <span class="opt">facultatif</span></label>
         <select id="category_id" name="category_id" hx-get="/objets/formulaire/caracteristiques" hx-include="closest form" hx-params="not _csrf" hx-target="#attributs" hx-swap="outerHTML" hx-trigger="change">
           <option value="">Aucune</option>
           <% for (const c of it.cats) { %><option value="<%= c.id %>" <%= it.item.category_id === c.id ? 'selected' : '' %>><%= it.h.indent(c.depth) %><%= c.name %></option><% } %>
@@ -51,7 +64,7 @@
         <% if (it.errors.category_id) { %><span class="err"><%= it.errors.category_id %></span><% } %>
       </div>
       <div class="field">
-        <label for="location_id">Emplacement</label>
+        <label for="location_id">Emplacement <span class="opt">facultatif</span></label>
         <select id="location_id" name="location_id">
           <option value="">Aucun</option>
           <% for (const l of it.locs) { %><option value="<%= l.id %>" <%= it.item.location_id === l.id ? 'selected' : '' %>><%= it.h.indent(l.depth) %><%= l.name %></option><% } %>
@@ -59,7 +72,7 @@
         <% if (it.errors.location_id) { %><span class="err"><%= it.errors.location_id %></span><% } %>
       </div>
       <div class="field">
-        <label for="status_id">Statut</label>
+        <label for="status_id">Statut <span class="opt">facultatif</span></label>
         <select id="status_id" name="status_id">
           <option value="">Sans statut</option>
           <% for (const s of it.statuses) { %><option value="<%= s.id %>" <%= it.item.status_id === s.id ? 'selected' : '' %>><%= s.name %></option><% } %>
@@ -76,11 +89,11 @@
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>Notes</h2></div>
+    <div class="card-head"><h2>Notes <span class="opt">facultatif</span></h2></div>
     <div class="card-body">
       <div class="field">
         <label for="notes" class="sr-only">Notes</label>
-        <textarea id="notes" name="notes" rows="4"><%= it.item.notes %></textarea>
+        <textarea id="notes" name="notes" rows="4" placeholder="ex. acheté d’occasion, rayure sur le capot, télécommande d’origine"><%= it.item.notes %></textarea>
       </div>
     </div>
   </section>

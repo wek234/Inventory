@@ -249,9 +249,48 @@ const m003: Migration = {
   },
 };
 
+// 1.6 : table des marques (orthographe de référence, informations du fabricant).
+// Le nom est comparé à l'octet près (utf8mb4_bin) : « Dell » et « DELL » restent deux lignes tant qu'elles ne sont pas uniformisées.
+const m004: Migration = {
+  async up(db) {
+    await sql`CREATE TABLE brands (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      name VARCHAR(120) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+      website VARCHAR(500) NULL,
+      country VARCHAR(120) NULL,
+      description VARCHAR(500) NULL,
+      logo_name VARCHAR(80) NULL,
+      support_url VARCHAR(500) NULL,
+      wikidata_id VARCHAR(20) NULL,
+      info_status ENUM('pending','ok','notfound','error','manual','off') NOT NULL DEFAULT 'pending',
+      info_checked_at DATETIME NULL,
+      info_error VARCHAR(300) NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_brands_name (name)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`.execute(db);
+    // Espaces superflus retirés (en JavaScript, sans expression régulière SQL), puis une ligne par orthographe existante.
+    const rows = await sql<{ id: number; brand: string }>`SELECT id, brand FROM items WHERE brand IS NOT NULL`.execute(db);
+    const names = new Set<string>();
+    for (const r of rows.rows) {
+      const clean = String(r.brand).replace(/\s+/g, ' ').trim().slice(0, 120);
+      if (clean !== r.brand) await sql`UPDATE items SET brand = ${clean || null} WHERE id = ${r.id}`.execute(db);
+      if (clean) names.add(clean);
+    }
+    const { defaultSupportUrl } = await import('./services/brands.js');
+    const { config } = await import('./config.js');
+    for (const n of names) {
+      await sql`INSERT IGNORE INTO brands (name, support_url, info_status) VALUES (${n}, ${defaultSupportUrl(n)}, ${config.brandInfo ? 'pending' : 'off'})`.execute(db);
+    }
+  },
+  async down() {
+    throw new Error('Pas de retour arrière automatique');
+  },
+};
+
 class Provider implements MigrationProvider {
   async getMigrations() {
-    return { '001_init': m001, '002_dashboard': m002, '003_v14': m003 };
+    return { '001_init': m001, '002_dashboard': m002, '003_v14': m003, '004_marques': m004 };
   }
 }
 

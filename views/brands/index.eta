@@ -1,0 +1,55 @@
+<% layout('/layout') %>
+<%~ include('/_subnav', { space: 'parametres', path: it.path, h: it.h }) %>
+<div class="page-head">
+  <div>
+    <h1>Marques</h1>
+    <p class="muted small">Une marque est créée dès qu’un objet la porte.<% if (it.brandInfo) { %> Son logo, son site, son pays et sa description sont cherchés automatiquement sur Wikidata.<% } %></p>
+  </div>
+</div>
+
+<% if (it.groups.length) { %>
+<section class="card" id="uniformiser">
+  <div class="card-head"><h2>Orthographes à uniformiser</h2><span class="muted small"><%= it.h.plural(it.groups.length, 'groupe', 'groupes') %></span></div>
+  <div class="card-body stack">
+    <p class="small muted">Choisissez l’orthographe à garder : les objets des autres orthographes la prennent, et leurs informations complètent celles de la marque gardée.</p>
+    <% for (const g of it.groups) { const gid = g.brands.map((b) => b.id).join(','); %>
+    <form method="post" action="/marques/uniformiser" class="brand-group">
+      <input type="hidden" name="_csrf" value="<%= it.csrf %>">
+      <input type="hidden" name="ids" value="<%= gid %>">
+      <div class="brand-group-kind"><span class="badge <%= g.kind === 'casse' ? 'badge-bleu' : 'badge-orange' %>"><%= g.kind === 'casse' ? 'Majuscules' : 'Orthographe proche' %></span></div>
+      <div class="brand-group-choices">
+        <% g.brands.forEach((b, i) => { %>
+        <label class="choice choice-inline"><input type="radio" name="target" value="<%= b.id %>" <%= i === 0 ? 'checked' : '' %>><span><strong><%= b.name %></strong><span class="muted small"><%= it.h.plural(b.count, 'objet', 'objets') %></span></span></label>
+        <% }) %>
+      </div>
+      <div class="row">
+        <button class="btn btn-primary btn-sm" type="submit">Uniformiser</button>
+        <% if (g.kind === 'proche') { %><button class="btn btn-sm" type="submit" formaction="/marques/ignorer">Ce ne sont pas les mêmes</button><% } %>
+      </div>
+    </form>
+    <% } %>
+  </div>
+</section>
+<% } %>
+
+<section class="card mt">
+  <div class="card-head"><h2>Toutes les marques</h2><span class="muted small"><%= it.h.plural(it.brands.length, 'marque', 'marques') %></span></div>
+  <% if (it.brands.length) { %>
+  <div class="table-wrap">
+  <table class="table responsive clickable">
+    <thead><tr><th>Marque</th><th>Pays</th><th>Description</th><th>Objets</th><th>Informations</th></tr></thead>
+    <tbody>
+    <% for (const b of it.brands) { %>
+      <tr data-href="/marques/<%= b.id %>">
+        <td><span class="brand-cell"><% if (b.logo_name) { %><img class="brand-logo-sm" src="/marques/<%= b.id %>/logo" alt="" loading="lazy"><% } else { %><span class="brand-logo-sm brand-logo-empty" aria-hidden="true"><%= b.name.slice(0, 1).toUpperCase() %></span><% } %><a class="title" href="/marques/<%= b.id %>"><%= b.name %></a></span></td>
+        <td data-label="Pays"><%= b.country || '' %></td>
+        <td data-label="Description" class="small muted"><%= b.description || '' %></td>
+        <td data-label="Objets"><% if (b.count) { %><a href="/objets?marque=<%= encodeURIComponent(b.name) %>"><%= b.count %></a><% } else { %><span class="muted">0</span><% } %></td>
+        <td data-label="Informations" class="small"><span class="muted"><%= it.statusLabels[b.info_status] %></span></td>
+      </tr>
+    <% } %>
+    </tbody>
+  </table>
+  </div>
+  <% } else { %><div class="card-body"><p class="muted">Aucune marque pour l’instant : elles apparaissent quand un objet en porte une.</p></div><% } %>
+</section>

@@ -1,0 +1,106 @@
+<% layout('/layout') %>
+<%~ include('/_subnav', { space: 'parametres', path: it.path, h: it.h }) %>
+<% const b = it.brand; %>
+<div class="page-head">
+  <div>
+    <a class="btn btn-back" href="/marques">Retour aux marques</a>
+    <div class="account-title">
+      <% if (b.logo_name) { %><img class="brand-logo-lg" src="/marques/<%= b.id %>/logo" alt="Logo <%= b.name %>"><% } else { %><span class="brand-logo-lg brand-logo-empty" aria-hidden="true"><%= b.name.slice(0, 1).toUpperCase() %></span><% } %>
+      <div>
+        <h1><%= b.name %></h1>
+        <div class="muted small"><%= [b.country, b.description].filter(Boolean).join(' · ') %></div>
+      </div>
+    </div>
+  </div>
+  <div class="actions">
+    <% if (b.website) { %><a class="btn" href="<%= b.website %>" target="_blank" rel="noopener noreferrer"><%~ it.h.icon('external') %>Site officiel</a><% } %>
+    <a class="btn" href="/objets?marque=<%= encodeURIComponent(b.name) %>">Voir les objets (<%= it.items.length %>)</a>
+  </div>
+</div>
+
+<div class="cols">
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><h2>Informations</h2></div>
+      <div class="card-body">
+        <form method="post" action="/marques/<%= b.id %>" class="stack">
+          <input type="hidden" name="_csrf" value="<%= it.csrf %>">
+          <div class="field">
+            <label for="b-name">Nom <span class="req" aria-hidden="true">*</span></label>
+            <input id="b-name" name="name" type="text" value="<%= b.name %>" maxlength="120" required>
+            <span class="hint">Renommer change aussi la marque de tous ses objets. Un nom déjà utilisé par une autre marque regroupe les deux.</span>
+          </div>
+          <div class="form-grid">
+            <div class="field"><label for="b-country">Pays <span class="opt">facultatif</span></label><input id="b-country" name="country" type="text" value="<%= b.country || '' %>" maxlength="120" placeholder="ex. États-Unis"></div>
+            <div class="field"><label for="b-site">Site officiel <span class="opt">facultatif</span></label><input id="b-site" name="website" type="text" inputmode="url" value="<%= b.website || '' %>" maxlength="500" placeholder="https://…"></div>
+          </div>
+          <div class="field"><label for="b-desc">Description <span class="opt">facultatif</span></label><input id="b-desc" name="description" type="text" value="<%= b.description || '' %>" maxlength="500" placeholder="ex. fabricant américain de matériel informatique"></div>
+          <div class="field">
+            <label for="b-support">Page support <span class="opt">facultatif</span></label>
+            <input id="b-support" name="support_url" type="text" inputmode="url" value="<%= b.support_url || '' %>" maxlength="500" placeholder="https://…/{sn}">
+            <span class="hint">Mettez <code>{sn}</code> à l’endroit du n° de série si le site l’accepte dans l’adresse (ex. Dell). Sinon, la fiche d’un objet ouvre la page et propose de copier le n° de série.<% if (it.defaultSupport && it.defaultSupport !== b.support_url) { %> Adresse connue : <code><%= it.defaultSupport %></code><% } %></span>
+          </div>
+          <div><button class="btn btn-primary" type="submit">Enregistrer</button></div>
+        </form>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Objets de cette marque</h2><span class="muted small"><%= it.h.plural(it.items.length, 'objet', 'objets') %></span></div>
+      <% if (it.items.length) { %>
+      <div class="table-wrap">
+      <table class="table responsive clickable">
+        <thead><tr><th>Nom</th><th>Modèle</th><th>N° de série</th><th>Statut</th></tr></thead>
+        <tbody>
+        <% for (const i of it.items) { %>
+          <tr data-href="/objets/<%= i.id %>">
+            <td><a class="title" href="/objets/<%= i.id %>"><%= i.name %></a></td>
+            <td data-label="Modèle"><%= i.model || '' %></td>
+            <td data-label="N° de série" class="mono small"><%= i.serial || '' %></td>
+            <td data-label="Statut"><%~ include('/_status', { name: i.status_name, color: i.status_color }) %></td>
+          </tr>
+        <% } %>
+        </tbody>
+      </table>
+      </div>
+      <% } else { %><div class="card-body"><p class="muted">Aucun objet (hors corbeille).</p></div><% } %>
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><h2>Recherche sur Internet</h2></div>
+      <div class="card-body">
+        <div class="kv">
+          <div class="k">État</div><div class="v"><%= it.statusLabels[b.info_status] %></div>
+          <% if (b.info_checked_at) { %><div class="k">Dernière recherche</div><div class="v"><%= it.h.dateTime(b.info_checked_at) %></div><% } %>
+          <% if (b.wikidata_id) { %><div class="k">Source</div><div class="v"><a href="https://www.wikidata.org/wiki/<%= b.wikidata_id %>" target="_blank" rel="noopener noreferrer">Wikidata <%= b.wikidata_id %></a></div><% } %>
+          <% if (b.info_status === 'error' && b.info_error) { %><div class="k">Erreur</div><div class="v small"><%= b.info_error %> Nouvel essai automatique dans 24 h.</div><% } %>
+        </div>
+        <% if (b.info_status === 'manual') { %><p class="small muted mt">Informations modifiées à la main : la recherche automatique ne les remplace plus.</p><% } %>
+      </div>
+      <% if (it.brandInfo) { %>
+      <div class="card-body section-split">
+        <form method="post" action="/marques/<%= b.id %>/rechercher"<%~ b.info_status === 'manual' ? ' data-confirm="Les informations trouvées remplaceront celles saisies à la main. Continuer ?"' : '' %>>
+          <input type="hidden" name="_csrf" value="<%= it.csrf %>">
+          <button class="btn btn-sm" type="submit"><%~ it.h.icon('refresh') %>Chercher à nouveau</button>
+        </form>
+      </div>
+      <% } else { %><div class="card-body section-split"><p class="small muted">Recherche désactivée sur ce serveur (BRAND_INFO=0).</p></div><% } %>
+      <% if (b.logo_name) { %>
+      <div class="card-body section-split">
+        <form method="post" action="/marques/<%= b.id %>/logo/supprimer" data-confirm="Retirer le logo de « <%= b.name %> » ?"><input type="hidden" name="_csrf" value="<%= it.csrf %>"><button class="btn btn-sm" type="submit">Retirer le logo</button></form>
+      </div>
+      <% } %>
+    </section>
+    <% if (!it.items.length) { %>
+    <section class="card danger-zone">
+      <div class="card-head"><h2>Supprimer la marque</h2></div>
+      <div class="card-body">
+        <p class="small muted">Possible car aucun objet ne porte cette marque.</p>
+        <form method="post" action="/marques/<%= b.id %>/supprimer" data-confirm="Supprimer la marque « <%= b.name %> » ?"><input type="hidden" name="_csrf" value="<%= it.csrf %>"><button class="btn btn-danger" type="submit">Supprimer</button></form>
+      </div>
+    </section>
+    <% } %>
+  </div>
+</div>

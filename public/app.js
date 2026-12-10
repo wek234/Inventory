@@ -380,6 +380,29 @@
     });
   }
 
+  // ---------- Bouton « Copier » (n° de série avant d'ouvrir une page support) ----------
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-copy]');
+    if (!btn) return;
+    var text = btn.getAttribute('data-copy');
+    var done = function () {
+      var label = btn.lastChild;
+      var before = label && label.nodeType === 3 ? label.nodeValue : null;
+      if (before !== null) label.nodeValue = 'Copié';
+      btn.classList.add('copied');
+      setTimeout(function () { if (before !== null) label.nodeValue = before; btn.classList.remove('copied'); }, 1500);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done, function () {});
+    } else {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (err) {}
+      document.body.removeChild(ta);
+    }
+  });
+
   // ---------- Menu du compte : se ferme au clic ailleurs ou avec Échap ----------
   var userMenu = document.querySelector('[data-user-menu]');
   if (userMenu) {

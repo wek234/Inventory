@@ -12,6 +12,7 @@ import { authPlugin } from './auth.js';
 import { render } from './views.js';
 import { registerRoutes } from './routes/index.js';
 import { startVersionWatcher } from './routes/admin.js';
+import { startBrandInfoWorker } from './services/brandinfo.js';
 import { purgeOldTrash } from './routes/features.js';
 import { sql } from 'kysely';
 
@@ -122,3 +123,4 @@ process.on('SIGINT', shutdown);
 
 await app.listen({ host: config.listenHost, port: config.listenPort });
 startVersionWatcher(app.log);
+startBrandInfoWorker(app.log);

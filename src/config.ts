@@ -70,6 +70,8 @@ export const config = {
     chatId: (process.env.TELEGRAM_CHAT_ID || '').trim(),
   },
   // Dépôt GitHub « propriétaire/nom » interrogé pour signaler les nouvelles versions (vide = désactivé).
+  // Recherche automatique des informations des marques sur Wikidata (logo, site, pays, description).
+  brandInfo: bool('BRAND_INFO', true),
   updateRepo: (process.env.UPDATE_REPO ?? 'wek234/Inventory').trim().replace(/^https:\/\/github\.com\//, '').replace(/\/(releases\/?)?$/, ''),
   logLevel: env('LOG_LEVEL', 'info'),
 };

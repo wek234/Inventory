@@ -172,6 +172,8 @@ OIDC_REQUIRE_LOCAL_TOTP=true
 # Alertes Telegram (vides = désactivées) : jeton du bot (@BotFather) et identifiant de la conversation.
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_CHAT_ID=
+# Informations des marques (logo, site, pays) cherchées sur Wikidata : 1 = oui, 0 = non.
+BRAND_INFO=1
 CONF
   chown root:inventory "$ENV_FILE"
   chmod 0640 "$ENV_FILE"
@@ -256,6 +258,7 @@ if [[ $UPDATE -eq 1 ]]; then
   ensure_env SESSION_MAX_DAYS 30 "Durée de vie maximale d'une session (jours), même utilisée chaque jour."
   ensure_env TELEGRAM_BOT_TOKEN "" "Alertes Telegram (vides = désactivées) : jeton du bot (@BotFather)."
   ensure_env TELEGRAM_CHAT_ID "" "Alertes Telegram : identifiant de la conversation."
+  ensure_env BRAND_INFO 1 "Informations des marques (logo, site, pays) cherchées sur Wikidata : 1 = oui, 0 = non."
 fi
 
 # Exécute une commande d'administration sous l'utilisateur de l'application, avec sa configuration.

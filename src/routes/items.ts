@@ -11,6 +11,8 @@ import { Body, str, strs, optStr, id, intIn } from '../services/forms.js';
 import { parseFilters, buildItemQuery, orderItems, filterParams, hasFilters, attributeNames, resolveFilters, SORTS, OPS, MANQUES } from '../services/items.js';
 import { removeStoredFiles } from './attachments.js';
 import { itemCompleteness, isValidNaField } from '../services/completeness.js';
+import { resolveBrand, ensureBrand, cleanBrand, supportLink } from '../services/brands.js';
+import { sql } from 'kysely';
 
 const PAGE_SIZE = 50;
 const FREE_TYPES: AttrType[] = ['text', 'number', 'date', 'boolean', 'url'];
@@ -118,6 +120,40 @@ function validateValues(arr: { defs: ArrangedDef[]; free: FormValue[] }) {
   return { errors, inputs };
 }
 
+// Valeurs déjà saisies pour chaque caractéristique (les plus fréquentes d'abord), proposées pendant la saisie.
+async function valueSuggestions(defs: EffectiveDef[]): Promise<Record<number, string[]>> {
+  const ids = defs.filter((d) => d.type === 'text' || d.type === 'number').map((d) => d.id);
+  if (!ids.length) return {};
+  const rows = await db
+    .selectFrom('item_values')
+    .select(['def_id', 'type', 'value_text', 'value_number', db.fn.countAll<number>().as('n')])
+    .where('def_id', 'in', ids)
+    .groupBy(['def_id', 'type', 'value_text', 'value_number'])
+    .orderBy('n', 'desc')
+    .execute();
+  const out: Record<number, string[]> = {};
+  for (const r of rows) {
+    const v = rawValue({ type: r.type, value_text: r.value_text, value_number: r.value_number, value_date: null, value_bool: null });
+    if (!v || r.def_id === null) continue;
+    const list = (out[r.def_id] ??= []);
+    if (list.length < 15 && !list.includes(v)) list.push(v);
+  }
+  return out;
+}
+
+/** Marques connues, les plus utilisées d'abord, pour la saisie semi-automatique. */
+async function brandNames(): Promise<string[]> {
+  const rows = await db
+    .selectFrom('brands')
+    .leftJoin('items', (j) => j.on(sql<boolean>`items.brand COLLATE utf8mb4_bin = brands.name`).on('items.deleted_at', 'is', null))
+    .select(['brands.name', db.fn.count<number>('items.id').as('n')])
+    .groupBy('brands.id')
+    .orderBy('n', 'desc')
+    .orderBy('brands.name')
+    .execute();
+  return rows.map((r) => r.name);
+}
+
 interface ItemForm {
   name: string;
   brand: string;
@@ -144,9 +180,10 @@ function formFromBody(body: Body): ItemForm {
   };
 }
 
-async function renderForm(req: FastifyRequest, reply: FastifyReply, opts: { item: ItemForm; itemId?: number; values: FormValue[]; errors?: Record<string, string>; status?: number; duplicateOf?: { id: number; name: string } }) {
+async function renderForm(req: FastifyRequest, reply: FastifyReply, opts: { item: ItemForm; itemId?: number; values: FormValue[]; errors?: Record<string, string>; status?: number; duplicateOf?: { id: number; name: string }; brandSuggestion?: { typed: string; suggestion: string } }) {
   const { cats, locs, statuses } = await lookups();
   const defs = await effectiveDefs(cats, opts.item.category_id);
+  const [brands, suggest] = await Promise.all([brandNames(), valueSuggestions(defs)]);
   return render(
     req,
     reply,
@@ -162,6 +199,9 @@ async function renderForm(req: FastifyRequest, reply: FastifyReply, opts: { item
       statuses,
       freeTypes: FREE_TYPES,
       duplicateOf: opts.duplicateOf ?? null,
+      brands,
+      suggest,
+      brandSuggestion: opts.brandSuggestion ?? null,
     },
     opts.status ?? 200,
   );
@@ -180,6 +220,30 @@ async function validateItem(body: Body, cats: Tree, locs: Tree) {
   const defs = await effectiveDefs(cats, item.category_id);
   const v = validateValues(arrange(defs, values));
   return { item, qty, values, errors: { ...errors, ...v.errors }, inputs: v.inputs };
+}
+
+/**
+ * Orthographe de la marque avant enregistrement :
+ * - même mot à la casse près qu'une marque connue : corrigé sans rien demander (note renvoyée) ;
+ * - orthographe proche d'une marque connue : on demande (sauf si l'utilisateur a déjà répondu).
+ */
+async function checkBrand(body: Body, item: ItemForm): Promise<{ ask?: { typed: string; suggestion: string }; note?: string }> {
+  item.brand = cleanBrand(item.brand);
+  const choice = str(body, 'brand_choice', 10);
+  const suggested = cleanBrand(str(body, 'brand_suggested', 200));
+  if (choice === 'use' && suggested && (await db.selectFrom('brands').select('id').where('name', '=', suggested).executeTakeFirst())) {
+    item.brand = suggested;
+    return {};
+  }
+  const r = await resolveBrand(item.brand);
+  if (!r) return {};
+  if (r.caseFixed) {
+    const typed = item.brand;
+    item.brand = r.name;
+    return { note: `marque « ${typed} » enregistrée sous « ${r.name} »` };
+  }
+  if (r.suggestion && !(choice === 'keep' && str(body, 'brand_kept', 200) === item.brand)) return { ask: { typed: item.brand, suggestion: r.suggestion } };
+  return {};
 }
 
 function itemRow(item: ItemForm, qty: number) {
@@ -280,6 +344,7 @@ export async function itemRoutes(app: FastifyInstance) {
       ops: OPS,
       manques: MANQUES,
       people: await db.selectFrom('people').select(['id', 'name']).orderBy('name').execute(),
+      brands: (await db.selectFrom('brands').select('name').execute()).map((b) => b.name).sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' })),
     };
     if (isHtmx(req) && req.headers['hx-target'] === 'resultats') return render(req, reply, 'items/_results', data);
     return render(req, reply, 'items/list', data);
@@ -314,14 +379,17 @@ export async function itemRoutes(app: FastifyInstance) {
     const { cats, locs } = await lookups();
     const v = await validateItem(body, cats, locs);
     if (Object.keys(v.errors).length) return renderForm(req, reply, { item: v.item, values: v.values, errors: v.errors, status: 422 });
+    const bc = await checkBrand(body, v.item);
+    if (bc.ask) return renderForm(req, reply, { item: v.item, values: v.values, brandSuggestion: bc.ask, status: 422 });
     const newId = await db.transaction().execute(async (trx) => {
       const r = await trx.insertInto('items').values(itemRow(v.item, v.qty)).executeTakeFirstOrThrow();
       const itemId = Number(r.insertId);
       await replaceItemValues(trx, itemId, v.inputs);
+      await ensureBrand(v.item.brand || null, trx);
       return itemId;
     });
     await audit(req, 'objet', newId, 'creation', `Création de « ${v.item.name} »`);
-    setFlash(reply, 'ok', 'Objet créé.');
+    setFlash(reply, 'ok', bc.note ? `Objet créé (${bc.note}).` : 'Objet créé.');
     return redirect(req, reply, `/objets/${newId}`);
   });
 
@@ -331,7 +399,7 @@ export async function itemRoutes(app: FastifyInstance) {
     const { cats } = await lookups();
     const defs = await effectiveDefs(cats, id(q.category_id));
     const values = await valuesFromBody(q);
-    return render(req, reply, 'items/_attributes', { attrs: arrange(defs, values), errors: {}, freeTypes: FREE_TYPES });
+    return render(req, reply, 'items/_attributes', { attrs: arrange(defs, values), errors: {}, freeTypes: FREE_TYPES, suggest: await valueSuggestions(defs) });
   });
   app.get('/objets/formulaire/ligne-libre', async (req, reply) => {
     return render(req, reply, 'items/_free_row', { row: { name: '', type: 'text', unit: '', raw: '' }, i: 0, error: null, freeTypes: FREE_TYPES });
@@ -385,9 +453,12 @@ export async function itemRoutes(app: FastifyInstance) {
     ].sort((a, b) => b.at.getTime() - a.at.getTime());
     const assigned = item.assigned_person_id ? people.find((p) => p.id === item.assigned_person_id) ?? null : null;
     const completeness = await itemCompleteness(cats, item);
+    const brand = item.brand ? await db.selectFrom('brands').selectAll().where('name', '=', item.brand).executeTakeFirst() : undefined;
     return render(req, reply, 'items/show', {
       title: item.name,
       item,
+      brand: brand ?? null,
+      support: brand ? supportLink(brand.support_url, item.serial) : null,
       values,
       completeness,
       categoryLineage: lineage(cats, item.category_id),
@@ -432,11 +503,14 @@ export async function itemRoutes(app: FastifyInstance) {
     const { cats, locs } = await lookups();
     const v = await validateItem(body, cats, locs);
     if (Object.keys(v.errors).length) return renderForm(req, reply, { item: v.item, itemId, values: v.values, errors: v.errors, status: 422 });
+    const bc = await checkBrand(body, v.item);
+    if (bc.ask) return renderForm(req, reply, { item: v.item, itemId, values: v.values, brandSuggestion: bc.ask, status: 422 });
     const before = await auditView(itemId, cats, locs);
     const beforeValues = valueSummary(await db.selectFrom('item_values').selectAll().where('item_id', '=', itemId).execute());
     await db.transaction().execute(async (trx) => {
       await trx.updateTable('items').set(itemRow(v.item, v.qty)).where('id', '=', itemId).execute();
       await replaceItemValues(trx, itemId, v.inputs);
+      await ensureBrand(v.item.brand || null, trx);
     });
     const after = await auditView(itemId, cats, locs);
     const afterValues = valueSummary(await db.selectFrom('item_values').selectAll().where('item_id', '=', itemId).execute());
@@ -446,7 +520,7 @@ export async function itemRoutes(app: FastifyInstance) {
       if ((beforeValues[n] ?? null) !== (afterValues[n] ?? null)) changes[n] = { avant: beforeValues[n] ?? null, apres: afterValues[n] ?? null };
     }
     if (Object.keys(changes).length) await audit(req, 'objet', itemId, 'modification', `Modification de « ${v.item.name} »`, changes);
-    setFlash(reply, 'ok', 'Modifications enregistrées.');
+    setFlash(reply, 'ok', bc.note ? `Modifications enregistrées (${bc.note}).` : 'Modifications enregistrées.');
     return redirect(req, reply, `/objets/${itemId}`);
   });
 

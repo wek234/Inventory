@@ -482,3 +482,28 @@ form.cols + form.hidden, form.cols ~ .cols { margin-top: 16px; }
 .choice:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .danger-zone { border-color: color-mix(in srgb, var(--danger) 35%, var(--border)); }
 .mt-xs { margin: 6px 0 0; }
+
+/* Marques */
+.brand-cell { display: inline-flex; align-items: center; gap: 10px; }
+.brand-logo-sm, .brand-logo-lg, .brand-logo-xs { flex: none; object-fit: contain; background: #fff; border: 1px solid var(--border); border-radius: 6px; }
+.brand-logo-xs { width: 20px; height: 20px; padding: 1px; border-radius: 4px; vertical-align: -5px; margin-right: 6px; }
+.brand-logo-sm { width: 32px; height: 32px; padding: 3px; }
+.brand-logo-lg { width: 56px; height: 56px; padding: 5px; border-radius: 10px; }
+.brand-logo-empty { display: inline-grid; place-items: center; background: var(--surface-2); color: var(--muted); font-weight: 700; padding: 0; }
+.brand-logo-lg.brand-logo-empty { font-size: 22px; }
+.brand-group { display: grid; grid-template-columns: 150px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.brand-group:first-of-type { border-top: 0; }
+.brand-group-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice-inline { padding: 6px 10px; }
+.choice-inline > span { flex-direction: row; align-items: baseline; gap: 8px; }
+@media (max-width: 700px) { .brand-group { grid-template-columns: 1fr; } }
+
+/* Obligatoire / facultatif dans les formulaires */
+.req { color: var(--danger); font-weight: 700; margin-left: 2px; }
+.opt { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 4px; }
+.form-legend { font-size: 13px; color: var(--muted); margin: 0; }
+
+/* Proposition d'orthographe de marque */
+.brand-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--b-orange-t); border-radius: var(--radius); background: var(--b-orange); color: var(--text); font-size: 14px; }
+.support-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

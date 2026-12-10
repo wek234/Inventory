@@ -171,7 +171,24 @@ export interface AppMetaTable {
   updated_at: Generated<Date>;
 }
 
+export type BrandInfoStatus = 'pending' | 'ok' | 'notfound' | 'error' | 'manual' | 'off';
+export interface BrandsTable {
+  id: Generated<number>;
+  name: string;
+  website: string | null;
+  country: string | null;
+  description: string | null;
+  logo_name: string | null;
+  support_url: string | null;
+  wikidata_id: string | null;
+  info_status: BrandInfoStatus;
+  info_checked_at: Date | null;
+  info_error: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
 export interface Database {
+  brands: BrandsTable;
   users: UsersTable;
   sessions: SessionsTable;
   locations: TreeTable;
@@ -198,6 +215,7 @@ export type ItemValue = Selectable<ItemValuesTable>;
 export type AttributeDef = Selectable<AttributeDefsTable>;
 export type TreeNode = Selectable<TreeTable>;
 export type Status = Selectable<StatusesTable>;
+export type Brand = Selectable<BrandsTable>;
 
 export const pool = createPool({
   host: config.db.socketPath ? undefined : config.db.host,
