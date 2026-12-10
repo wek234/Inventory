@@ -1,4 +1,4 @@
-// Paramètres > Marques : liste, orthographes à uniformiser, fiche d'une marque (informations, logo, page support).
+// Classement > Marques : liste, orthographes à uniformiser, fiche d'une marque (informations, logo, page support).
 import type { FastifyInstance } from 'fastify';
 import { createReadStream, promises as fs } from 'node:fs';
 import { sql } from 'kysely';

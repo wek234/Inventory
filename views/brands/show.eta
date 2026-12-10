@@ -1,5 +1,4 @@
 <% layout('/layout') %>
-<%~ include('/_subnav', { space: 'parametres', path: it.path, h: it.h }) %>
 <% const b = it.brand; %>
 <div class="page-head">
   <div>
@@ -74,6 +73,8 @@
         <div class="kv">
           <div class="k">État</div><div class="v"><%= it.statusLabels[b.info_status] %></div>
           <% if (b.info_checked_at) { %><div class="k">Dernière recherche</div><div class="v"><%= it.h.dateTime(b.info_checked_at) %></div><% } %>
+          <% if (b.info_context) { %><div class="k">Domaine</div><div class="v"><%= b.info_context %> <span class="muted small">(d’après les catégories des objets)</span></div><% } %>
+          <% if (b.info_status === 'notfound' && b.info_error) { %><div class="k">Résultat</div><div class="v small"><%= b.info_error %></div><% } %>
           <% if (b.wikidata_id) { %><div class="k">Source</div><div class="v"><a href="https://www.wikidata.org/wiki/<%= b.wikidata_id %>" target="_blank" rel="noopener noreferrer">Wikidata <%= b.wikidata_id %></a></div><% } %>
           <% if (b.info_status === 'error' && b.info_error) { %><div class="k">Erreur</div><div class="v small"><%= b.info_error %> Nouvel essai automatique dans 24 h.</div><% } %>
         </div>
@@ -93,14 +94,5 @@
       </div>
       <% } %>
     </section>
-    <% if (!it.items.length) { %>
-    <section class="card danger-zone">
-      <div class="card-head"><h2>Supprimer la marque</h2></div>
-      <div class="card-body">
-        <p class="small muted">Possible car aucun objet ne porte cette marque.</p>
-        <form method="post" action="/marques/<%= b.id %>/supprimer" data-confirm="Supprimer la marque « <%= b.name %> » ?"><input type="hidden" name="_csrf" value="<%= it.csrf %>"><button class="btn btn-danger" type="submit">Supprimer</button></form>
-      </div>
-    </section>
-    <% } %>
   </div>
 </div>

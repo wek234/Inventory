@@ -1,9 +1,8 @@
 <% layout('/layout') %>
-<%~ include('/_subnav', { space: 'parametres', path: it.path, h: it.h }) %>
 <div class="page-head">
   <div>
     <h1>Marques</h1>
-    <p class="muted small">Une marque est créée dès qu’un objet la porte.<% if (it.brandInfo) { %> Son logo, son site, son pays et sa description sont cherchés automatiquement sur Wikidata.<% } %></p>
+    <p class="muted small">Une marque est créée dès qu’un objet la porte, et supprimée quand plus aucun objet ne la porte (corbeille comprise).<% if (it.brandInfo) { %> Son logo, son site, son pays et sa description sont cherchés automatiquement sur Wikidata.<% } %></p>
   </div>
 </div>
 

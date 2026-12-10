@@ -1,5 +1,4 @@
 <% layout('/layout') %>
-<%~ include('/_subnav', { space: 'parametres', path: it.path, h: it.h }) %>
 <% const k = it.kind; const n = it.node; const isCat = k.table === 'categories'; %>
 <div class="page-head">
   <div>

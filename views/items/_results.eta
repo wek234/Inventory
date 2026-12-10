@@ -35,7 +35,7 @@
         <% if (it.canEdit) { %><td class="sel"><input type="checkbox" data-select-id="<%= i.id %>" aria-label="Sélectionner <%= i.name %>"></td><% } %>
         <td class="thumb-col"><% if (i.thumb_id) { %><img class="thumb" src="/fichiers/<%= i.thumb_id %>/vignette" alt="" width="40" height="40" loading="lazy"><% } else { %><span class="thumb thumb-empty"><%~ it.h.icon('items') %></span><% } %></td>
         <td><a class="title" href="/objets/<%= i.id %>"><%= i.name %></a><% if (i.quantity > 1) { %> <span class="badge badge-outline">Lot × <%= it.h.num(i.quantity) %></span><% } %><% if (i.serial) { %><div class="muted small mono"><%= i.serial %></div><% } %><% if (i.person_name) { %><div class="small"><span class="muted">Attribué à</span> <%= i.person_name %></div><% } %></td>
-        <td data-label="Marque"><%= i.brand || '' %></td>
+        <td data-label="Marque"><% if (i.brand && it.brandIds && it.brandIds[i.brand]) { %><a class="brand-link" href="<%= it.canEdit ? '/marques/' + it.brandIds[i.brand] : '/objets?marque=' + encodeURIComponent(i.brand) %>"><%= i.brand %></a><% } else { %><%= i.brand || '' %><% } %></td>
         <td data-label="Modèle"><%= i.model || '' %></td>
         <td data-label="Catégorie"><span title="<%= i.categoryPath || '' %>"><%= i.categoryName || '' %></span></td>
         <td data-label="Emplacement"><%= i.locationPath || '' %></td>

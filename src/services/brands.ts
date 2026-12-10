@@ -218,3 +218,22 @@ export async function mergeBrands(targetId: number, sourceIds: number[]): Promis
   for (const s of sources) if (s.logo_name !== logoTaken) await removeLogo(s.logo_name);
   return { target: { ...target, ...fill } as Brand, items: items.map((i) => ({ id: i.id, name: i.name, before: String(i.before) })) };
 }
+
+/**
+ * Supprime les marques qu'aucun objet ne porte plus, corbeille comprise
+ * (après une modification, une uniformisation ou la suppression définitive du dernier objet).
+ */
+export async function pruneUnusedBrands(): Promise<string[]> {
+  const unused = await db
+    .selectFrom('brands')
+    .select(['id', 'name', 'logo_name'])
+    .where(({ not, exists, selectFrom }) => not(exists(selectFrom('items').select('items.id').where(sql<boolean>`items.brand COLLATE utf8mb4_bin = brands.name`))))
+    .execute();
+  if (!unused.length) return [];
+  await db.deleteFrom('brands').where('id', 'in', unused.map((b) => b.id)).execute();
+  for (const b of unused) {
+    await removeLogo(b.logo_name);
+    await db.insertInto('audit_log').values({ user_id: null, entity: 'marque', entity_id: b.id, action: 'suppression', summary: `Marque « ${b.name} » supprimée : plus aucun objet ne la porte`, changes: null, ip: null }).execute();
+  }
+  return unused.map((b) => b.name);
+}

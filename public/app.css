@@ -507,3 +507,5 @@ form.cols + form.hidden, form.cols ~ .cols { margin-top: 16px; }
 .brand-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 10px; border: 1px solid var(--b-orange-t); border-radius: var(--radius); background: var(--b-orange); color: var(--text); font-size: 14px; }
 .support-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.brand-link { color: inherit; text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.brand-link:hover { color: var(--accent); text-decoration-color: currentColor; }

@@ -1,7 +1,7 @@
 // API REST JSON (préfixe /api/v1), authentifiée par jeton : « Authorization: Bearer inv_… ».
 // Jeton « lecture » : GET uniquement. Jeton « écriture » (administrateurs) : création, modification, corbeille.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { resolveBrand, ensureBrand, cleanBrand } from '../services/brands.js';
+import { resolveBrand, ensureBrand, cleanBrand, pruneUnusedBrands } from '../services/brands.js';
 import { db, AttrType } from '../db.js';
 import { loadTree, Tree } from '../services/tree.js';
 import { effectiveDefs, parseValue, displayValue, replaceItemValues, ValueInput, isAttrType } from '../services/attributes.js';
@@ -214,6 +214,7 @@ export async function apiRoutes(app: FastifyInstance) {
       if (v.changed) await replaceItemValues(trx, cur.id, v.values);
       if ('brand' in r.row) await ensureBrand((r.row.brand as string | null) ?? null, trx);
     });
+    if ('brand' in r.row) await pruneUnusedBrands();
     await apiAudit(req, cur.id, 'modification', `Modification de « ${(r.row.name as string) ?? cur.name} » : ${[...Object.keys(body)].join(', ')}`);
     return itemJson(cur.id, cats, locs);
   });

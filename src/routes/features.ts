@@ -1,5 +1,6 @@
 // Personnes et attributions, corbeille, modification en masse, recherche rapide (Ctrl+K), mode rangement (scan QR).
 import type { FastifyInstance } from 'fastify';
+import { pruneUnusedBrands } from '../services/brands.js';
 import { db } from '../db.js';
 import { sql } from 'kysely';
 import { wordStart, wordStartPattern, matchesWordStart, searchTerms } from '../services/search.js';
@@ -20,6 +21,12 @@ function parseIds(raw: unknown): number[] {
 // Suppression définitive (fichiers compris) des objets donnés.
 export async function purgeItems(ids: number[]) {
   if (!ids.length) return 0;
+  const done = await purgeItemsOnly(ids);
+  await pruneUnusedBrands();
+  return done;
+}
+
+async function purgeItemsOnly(ids: number[]) {
   const files = await db.selectFrom('attachments').select(['stored_name', 'thumb_name']).where('item_id', 'in', ids).execute();
   await db.deleteFrom('items').where('id', 'in', ids).execute();
   await removeStoredFiles(files.flatMap((f) => [f.stored_name, ...(f.thumb_name ? [f.thumb_name] : [])]));
@@ -294,7 +301,7 @@ export async function featureRoutes(app: FastifyInstance) {
       }
       const pages: [string, string, boolean][] = [
         ['Tableau de bord', '/', true], ['Objets', '/objets', true], ['Nouvel objet', '/objets/nouveau', admin],
-        ['Paramètres', '/parametres', admin], ['Catégories', '/categories', admin], ['Emplacements', '/emplacements', admin], ['Statuts', '/statuts', admin], ['Marques', '/marques', admin],
+        ['Classement', '/classement', admin], ['Catégories', '/categories', admin], ['Emplacements', '/emplacements', admin], ['Statuts', '/statuts', admin], ['Marques', '/marques', admin],
         ['Administration', '/administration', admin], ['Comptes', '/administration/comptes', admin], ['Personnes', '/personnes', admin],
         ['Rangement (scanner)', '/rangement', admin], ['Historique', '/historique', admin], ['Import', '/import', admin], ['Export', '/export', admin],
         ['Corbeille', '/corbeille', admin], ['Mon compte', '/compte', true],

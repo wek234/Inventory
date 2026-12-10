@@ -288,9 +288,21 @@ const m004: Migration = {
   },
 };
 
+// 1.6.1 : contexte de recherche des marques ; nouvelle vérification de toutes les marques trouvées automatiquement,
+// cette fois en tenant compte des catégories de leurs objets (une marque mal identifiée est corrigée ou vidée).
+const m005: Migration = {
+  async up(db) {
+    await sql`ALTER TABLE brands ADD COLUMN info_context VARCHAR(200) NULL AFTER info_error`.execute(db);
+    await sql`UPDATE brands SET info_status = 'pending' WHERE info_status IN ('ok', 'notfound')`.execute(db);
+  },
+  async down() {
+    throw new Error('Pas de retour arrière automatique');
+  },
+};
+
 class Provider implements MigrationProvider {
   async getMigrations() {
-    return { '001_init': m001, '002_dashboard': m002, '003_v14': m003, '004_marques': m004 };
+    return { '001_init': m001, '002_dashboard': m002, '003_v14': m003, '004_marques': m004, '005_marques_contexte': m005 };
   }
 }
 

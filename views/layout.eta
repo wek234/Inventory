@@ -28,7 +28,10 @@
   const tools = it.canEdit ? [
     ['/rangement', 'Rangement', 'scan'], ['/corbeille', 'Corbeille', 'trash'], ['/historique', 'Historique', 'history'], ['/import', 'Import', 'import'], ['/export', 'Export', 'export'],
   ] : [];
-  const settingsActive = ['/parametres', '/categories', '/emplacements', '/statuts', '/marques'].some(under);
+  const classement = it.canEdit ? [
+    ['/categories', 'Catégories', 'categories'], ['/emplacements', 'Emplacements', 'locations'], ['/statuts', 'Statuts', 'statuses'], ['/marques', 'Marques', 'factory'],
+  ] : [];
+  const classementOpen = classement.some((t) => under(t[0]));
   const adminActive = ['/administration', '/personnes'].some(under);
   const uname = it.user ? it.user.username : '';
   const toolsOpen = tools.some((t) => under(t[0]));
@@ -56,8 +59,13 @@
         <% } %>
       </details>
     <% } %>
-    <% if (it.canEdit) { %>
-      <a href="/parametres" class="<%= settingsActive ? 'active' : '' %>"<%~ settingsActive ? ' aria-current="page"' : '' %>><%~ it.h.icon('settings') %><span>Paramètres</span></a>
+    <% if (classement.length) { %>
+      <details class="nav-group" data-nav-group="classement"<%~ classementOpen ? ' open data-forced' : '' %>>
+        <summary><%~ it.h.icon('layers') %><span>Classement</span><span class="nav-caret" aria-hidden="true"></span></summary>
+        <% for (const t of classement) { %>
+        <a href="<%= t[0] %>" class="<%= under(t[0]) ? 'active' : '' %>"<%~ under(t[0]) ? ' aria-current="page"' : '' %>><%~ it.h.icon(t[2]) %><span><%= t[1] %></span></a>
+        <% } %>
+      </details>
     <% } %>
     </div>
     <div class="sidebar-foot">

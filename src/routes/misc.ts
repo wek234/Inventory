@@ -129,8 +129,9 @@ export async function miscRoutes(app: FastifyInstance) {
     });
   });
 
-  // ---- Espace Paramètres : ouvre le premier onglet ----
-  app.get('/parametres', async (req, reply) => reply.redirect('/categories'));
+  // ---- Classement : ouvre la première page du sous-menu ----
+  app.get('/classement', async (req, reply) => reply.redirect('/categories'));
+  app.get('/parametres', async (req, reply) => reply.redirect('/categories')); // ancienne adresse
 
   // ---- Statuts ----
   app.get('/statuts', async (req, reply) => {

@@ -11,7 +11,7 @@ import { Body, str, strs, optStr, id, intIn } from '../services/forms.js';
 import { parseFilters, buildItemQuery, orderItems, filterParams, hasFilters, attributeNames, resolveFilters, SORTS, OPS, MANQUES } from '../services/items.js';
 import { removeStoredFiles } from './attachments.js';
 import { itemCompleteness, isValidNaField } from '../services/completeness.js';
-import { resolveBrand, ensureBrand, cleanBrand, supportLink } from '../services/brands.js';
+import { resolveBrand, ensureBrand, cleanBrand, supportLink, pruneUnusedBrands } from '../services/brands.js';
 import { sql } from 'kysely';
 
 const PAGE_SIZE = 50;
@@ -344,7 +344,13 @@ export async function itemRoutes(app: FastifyInstance) {
       ops: OPS,
       manques: MANQUES,
       people: await db.selectFrom('people').select(['id', 'name']).orderBy('name').execute(),
-      brands: (await db.selectFrom('brands').select('name').execute()).map((b) => b.name).sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' })),
+      ...(await (async () => {
+        const rows = await db.selectFrom('brands').select(['id', 'name']).execute();
+        return {
+          brands: rows.map((b) => b.name).sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base' })),
+          brandIds: Object.fromEntries(rows.map((b) => [b.name, b.id])) as Record<string, number>,
+        };
+      })()),
     };
     if (isHtmx(req) && req.headers['hx-target'] === 'resultats') return render(req, reply, 'items/_results', data);
     return render(req, reply, 'items/list', data);
@@ -520,6 +526,7 @@ export async function itemRoutes(app: FastifyInstance) {
       if ((beforeValues[n] ?? null) !== (afterValues[n] ?? null)) changes[n] = { avant: beforeValues[n] ?? null, apres: afterValues[n] ?? null };
     }
     if (Object.keys(changes).length) await audit(req, 'objet', itemId, 'modification', `Modification de « ${v.item.name} »`, changes);
+    if (changes['Marque']) await pruneUnusedBrands();
     setFlash(reply, 'ok', bc.note ? `Modifications enregistrées (${bc.note}).` : 'Modifications enregistrées.');
     return redirect(req, reply, `/objets/${itemId}`);
   });

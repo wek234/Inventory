@@ -1,6 +1,5 @@
 <%
   const spaces = {
-    parametres: { title: 'Paramètres', tabs: [['/categories', 'Catégories', 'categories'], ['/emplacements', 'Emplacements', 'locations'], ['/statuts', 'Statuts', 'statuses'], ['/marques', 'Marques', 'tag']] },
     administration: { title: 'Administration', tabs: [['/administration', 'Système', 'admin', true], ['/administration/comptes', 'Comptes', 'account'], ['/personnes', 'Personnes', 'people']] },
   };
   const sp = spaces[it.space];

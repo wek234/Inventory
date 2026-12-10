@@ -6,7 +6,9 @@ import type { FastifyBaseLogger } from 'fastify';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { randomToken } from '../security.js';
-import { brandKey, logoDir, logoPath, removeLogo, setNewBrandHook } from './brands.js';
+import { sql } from 'kysely';
+import { brandKey, logoDir, logoPath, removeLogo, setNewBrandHook, pruneUnusedBrands } from './brands.js';
+import { loadTree } from './tree.js';
 
 const API = 'https://www.wikidata.org/w/api.php';
 const COMMONS = 'https://commons.wikimedia.org/wiki/Special:FilePath/';
@@ -55,19 +57,90 @@ const claimIds = (e: any, prop: string): string[] =>
 const label = (e: any) => e?.labels?.fr?.value ?? e?.labels?.en?.value ?? '';
 const aliases = (e: any): string[] => [...(e?.aliases?.fr ?? []), ...(e?.aliases?.en ?? [])].map((a: any) => a.value);
 
-/** Le nom de la marque correspond-il à l'élément (libellé, alias, ou libellé « Nom Corporation ») ? */
-function nameMatches(e: any, name: string): boolean {
+/** Le libellé ou un alias est exactement le nom de la marque (sans casse, accents ni ponctuation). */
+function exactName(e: any, name: string): boolean {
   const k = brandKey(name);
-  const names = [e?.labels?.fr?.value, e?.labels?.en?.value, ...aliases(e)].filter(Boolean) as string[];
-  if (names.some((n) => brandKey(n) === k)) return true;
-  // « Kenwood » → « Kenwood Corporation », « Dell » → « Dell Technologies »
-  return names.some((n) => n.toLocaleLowerCase('fr').startsWith(name.toLocaleLowerCase('fr') + ' '));
+  return [e?.labels?.fr?.value, e?.labels?.en?.value, ...aliases(e)].filter(Boolean).some((n: string) => brandKey(n) === k);
+}
+
+/** Libellé « Nom Quelque chose » (« Kenwood Corporation », « Dell Technologies », mais aussi « Audax Renovables »). */
+function prefixName(e: any, name: string): boolean {
+  const n = name.toLocaleLowerCase('fr') + ' ';
+  return [e?.labels?.fr?.value, e?.labels?.en?.value, ...aliases(e)].filter(Boolean).some((l: string) => l.toLocaleLowerCase('fr').startsWith(n));
 }
 
 function isBrandLike(e: any): boolean {
   const p31 = claimIds(e, 'P31');
   if (p31.some((x) => EXCLUDED.has(x))) return false;
   return p31.some((x) => BUSINESS.has(x)) || claimIds(e, 'P452').length > 0; // P452 : secteur d'activité
+}
+
+// ---- Contexte : ce que sont les objets de cette marque ----
+// Un domaine est reconnu dans les catégories et noms des objets (déclencheurs),
+// puis cherché dans la description, le secteur et les produits de chaque candidat Wikidata (mots-clés).
+interface Domain {
+  id: string;
+  label: string;
+  triggers: string[];
+  keywords: string[];
+}
+const DOMAINS: Domain[] = [
+  {
+    id: 'audio',
+    label: 'audio, hi-fi',
+    triggers: ['hi-fi', 'hifi', 'audio', 'son', 'enceinte', 'enceintes', 'ampli', 'amplis', 'amplificateur', 'platine', 'platines', 'tuner', 'haut-parleur', 'haut-parleurs', 'casque', 'k7', 'cassette', 'vinyle', 'lecteur cd', 'micro', 'sono', 'sources', 'preampli', 'subwoofer', 'caisson'],
+    keywords: ['audio', 'son', 'sonore', 'haut-parleur', 'haut-parleurs', 'enceinte', 'enceintes', 'hi-fi', 'hifi', 'haute fidélité', 'acoustique', 'amplificateur', 'loudspeaker', 'loudspeakers', 'speaker', 'speakers', 'sound', 'stereo', 'stéréo', 'électroacoustique', 'musique', 'music', 'radio', 'électronique', 'electronics', 'electronic', 'audiovisuel'],
+  },
+  {
+    id: 'informatique',
+    label: 'informatique',
+    triggers: ['informatique', 'ordinateur', 'ordinateurs', 'portable', 'portables', 'laptop', 'pc', 'serveur', 'serveurs', 'fixe', 'fixes', 'tablette', 'tablettes', 'réseau', 'imprimante', 'écran', 'moniteur', 'stockage', 'nas', 'switch', 'routeur'],
+    keywords: ['informatique', 'ordinateur', 'ordinateurs', 'computer', 'computers', 'computing', 'hardware', 'matériel', 'technologie', 'technologies', 'technology', 'logiciel', 'software', 'électronique', 'electronics', 'electronic', 'semi-conducteur', 'semiconductor', 'réseau', 'networking', 'télécommunications', 'telecommunications', 'internet'],
+  },
+  {
+    id: 'video',
+    label: 'télévision, vidéo, photo',
+    triggers: ['tv', 'télé', 'téléviseur', 'téléviseurs', 'télévision', 'vidéo', 'video', 'caméra', 'camera', 'appareil photo', 'projecteur', 'magnétoscope', 'dvd', 'blu-ray'],
+    keywords: ['télévision', 'television', 'téléviseur', 'vidéo', 'video', 'électronique', 'electronics', 'electronic', 'photographie', 'photography', 'camera', 'caméra', 'optique', 'optics', 'audiovisuel', 'imaging'],
+  },
+];
+// Secteurs qui ne fabriquent jamais de matériel : un candidat qui s'y rattache est écarté.
+const UNRELATED = ['énergie', 'energy', 'énergies renouvelables', 'renewable', 'renovables', 'électricité', 'electricity', 'gaz', 'banque', 'bank', 'banking', 'assurance', 'insurance', 'finance', 'financial', 'immobilier', 'real estate', 'pharmaceutique', 'pharmaceutical', 'alimentaire', 'food', 'boisson', 'beverage', 'club de football', 'football club', 'équipe', 'team', 'compagnie aérienne', 'airline', 'hôtel', 'hotel', 'restaurant', 'mode', 'fashion', 'cosmétique', 'cosmetics', 'transport', 'construction', 'btp', 'pétrole', 'oil', 'mining', 'minière'];
+
+const norm = (s: string) => ` ${s.toLocaleLowerCase('fr').normalize('NFD').replace(/\p{M}/gu, '').replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+const hits = (text: string, words: string[]) => words.filter((w) => text.includes(norm(w))).length;
+
+export interface BrandContext {
+  domains: Domain[];
+  /** Texte décrivant le contexte, affiché sur la page de la marque. */
+  summary: string;
+}
+
+/** Domaines des objets de la marque (corbeille comprise), d'après leurs catégories, noms et modèles. */
+export async function brandContext(name: string): Promise<BrandContext> {
+  const items = await db
+    .selectFrom('items')
+    .select(['name', 'model', 'category_id'])
+    .where(sql<boolean>`items.brand COLLATE utf8mb4_bin = ${name}`)
+    .execute();
+  const cats = await loadTree('categories');
+  const text = norm(items.map((i) => [i.category_id ? cats.byId.get(i.category_id)?.path : '', i.name, i.model].filter(Boolean).join(' ')).join(' '));
+  const scored = DOMAINS.map((d) => ({ d, n: hits(text, d.triggers) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+  const domains = scored.map((x) => x.d);
+  return { domains, summary: domains.length ? domains.map((d) => d.label).join(' ; ') : '' };
+}
+
+/** Libellés français/anglais d'éléments Wikidata (secteur, nature, produits), en une requête. */
+async function labelsOf(ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const uniq = [...new Set(ids)].filter((x) => /^Q\d+$/.test(x)).slice(0, 50);
+  if (!uniq.length) return out;
+  const r = await getJson({ action: 'wbgetentities', ids: uniq.join('|'), props: 'labels', languages: 'fr|en' });
+  for (const id of uniq) {
+    const e = r?.entities?.[id];
+    out.set(id, [e?.labels?.fr?.value, e?.labels?.en?.value].filter(Boolean).join(' '));
+  }
+  return out;
 }
 
 export interface BrandInfo {
@@ -78,17 +151,53 @@ export interface BrandInfo {
   logoFile: string | null;
 }
 
-/** Cherche la marque sur Wikidata et renvoie ses informations, ou null si rien de sûr n'est trouvé. */
-export async function lookupBrand(name: string): Promise<BrandInfo | null> {
-  const search = await getJson({ action: 'wbsearchentities', search: name, language: 'fr', uselang: 'fr', type: 'item', limit: '8' });
+export interface LookupResult {
+  info: BrandInfo | null;
+  context: string;
+  /** Raison d'un échec, affichée sur la page de la marque. */
+  reason: string | null;
+}
+
+/**
+ * Cherche la marque sur Wikidata en tenant compte de ce que sont ses objets :
+ * pour des enceintes, « Audax » doit être un fabricant de haut-parleurs, pas une entreprise d'énergie.
+ * Sans contexte (aucun objet classé), seul un libellé exact est accepté.
+ */
+export async function lookupBrand(name: string, ctx?: BrandContext): Promise<LookupResult> {
+  const context = ctx ?? (await brandContext(name));
+  const search = await getJson({ action: 'wbsearchentities', search: name, language: 'fr', uselang: 'fr', type: 'item', limit: '10' });
   const ids: string[] = (search?.search ?? []).map((r: any) => r.id).filter((x: any) => /^Q\d+$/.test(x));
-  if (!ids.length) return null;
+  if (!ids.length) return { info: null, context: context.summary, reason: 'aucun résultat sur Wikidata' };
   const ents = await getJson({ action: 'wbgetentities', ids: ids.join('|'), props: 'labels|aliases|descriptions|claims', languages: 'fr|en' });
-  const entity = ids.map((i) => ents?.entities?.[i]).find((e) => e && nameMatches(e, name) && isBrandLike(e));
-  if (!entity) return null;
+  const candidates = ids
+    .map((i) => ents?.entities?.[i])
+    .filter((e) => e && !e.missing && isBrandLike(e))
+    .map((e) => ({ e, exact: exactName(e, name), prefix: prefixName(e, name) }))
+    .filter((c) => c.exact || c.prefix);
+  if (!candidates.length) return { info: null, context: context.summary, reason: 'aucune entreprise ou marque de ce nom sur Wikidata' };
+
+  // Texte de chaque candidat : description, secteur (P452), nature (P31), produits (P1056).
+  const labels = await labelsOf(candidates.flatMap((c) => [...claimIds(c.e, 'P452'), ...claimIds(c.e, 'P31'), ...claimIds(c.e, 'P1056')]));
+  const scored = candidates.map((c) => {
+    const parts = [c.e?.descriptions?.fr?.value, c.e?.descriptions?.en?.value, ...['P452', 'P31', 'P1056'].flatMap((p) => claimIds(c.e, p).map((id) => labels.get(id) ?? ''))];
+    const text = norm(parts.filter(Boolean).join(' '));
+    const unrelated = hits(text, UNRELATED);
+    const fit = context.domains.reduce((sum, d, i) => sum + hits(text, d.keywords) * (i === 0 ? 2 : 1), 0);
+    return { ...c, fit, unrelated, score: fit * 3 - unrelated * 5 + (c.exact ? 2 : 0) };
+  });
+
+  let chosen: (typeof scored)[number] | undefined;
+  if (context.domains.length) {
+    // Il faut au moins un indice du bon domaine et aucun secteur sans rapport plus fort que lui.
+    chosen = scored.filter((c) => c.fit > 0 && c.fit > c.unrelated).sort((a, b) => b.score - a.score)[0];
+    if (!chosen) return { info: null, context: context.summary, reason: `aucune entreprise « ${name} » du domaine ${context.domains[0].label} sur Wikidata` };
+  } else {
+    chosen = scored.filter((c) => c.exact && c.unrelated === 0)[0];
+    if (!chosen) return { info: null, context: '', reason: 'résultat incertain : classez un objet de cette marque dans une catégorie pour affiner la recherche' };
+  }
+  const entity = chosen.e;
   const website = claimIds(entity, 'P856').find((u) => /^https?:\/\//i.test(u)) ?? null;
   const logoFile = claimIds(entity, 'P154')[0] ?? null;
-  // Pays : P17 (pays), sinon P495 (pays d'origine).
   const countryId = claimIds(entity, 'P17')[0] ?? claimIds(entity, 'P495')[0] ?? null;
   let country: string | null = null;
   if (countryId) {
@@ -96,7 +205,11 @@ export async function lookupBrand(name: string): Promise<BrandInfo | null> {
     country = label(c?.entities?.[countryId]) || null;
   }
   const description = entity?.descriptions?.fr?.value ?? entity?.descriptions?.en?.value ?? null;
-  return { wikidataId: entity.id, description: description ? description.slice(0, 500) : null, website: website ? website.slice(0, 500) : null, country: country ? country.slice(0, 120) : null, logoFile };
+  return {
+    info: { wikidataId: entity.id, description: description ? description.slice(0, 500) : null, website: website ? website.slice(0, 500) : null, country: country ? country.slice(0, 120) : null, logoFile },
+    context: context.summary,
+    reason: null,
+  };
 }
 
 /** Télécharge le logo depuis Wikimedia Commons (vignette PNG de 256 px), le réduit et le stocke sans métadonnées. */
@@ -121,29 +234,39 @@ export async function refreshBrand(brandId: number, force = false): Promise<'ok'
   const b = await db.selectFrom('brands').selectAll().where('id', '=', brandId).executeTakeFirst();
   if (!b || (!force && (b.info_status === 'manual' || b.info_status === 'off'))) return 'skipped';
   try {
-    const info = await lookupBrand(b.name);
+    const r = await lookupBrand(b.name);
+    const info = r.info;
     if (!info) {
-      await db.updateTable('brands').set({ info_status: 'notfound', info_checked_at: new Date(), info_error: null }).where('id', '=', b.id).execute();
+      // Plus rien de sûr : les informations trouvées automatiquement auparavant sont retirées (la page support reste).
+      // (une fiche saisie à la main n'est jamais vidée)
+      const wasAuto = !!b.wikidata_id && b.info_status !== 'manual';
+      const clear = wasAuto ? { wikidata_id: null, description: null, website: null, country: null, logo_name: null } : {};
+      await db.updateTable('brands').set({ ...clear, info_status: 'notfound', info_checked_at: new Date(), info_error: r.reason, info_context: r.context || null }).where('id', '=', b.id).execute();
+      if (wasAuto) await removeLogo(b.logo_name);
       return 'notfound';
     }
     let logo: string | null = null;
     if (info.logoFile) logo = await downloadLogo(info.logoFile).catch(() => null);
-    // Une information déjà présente n'est remplacée que si Wikidata en donne une.
+    // Même entreprise qu'avant : une information déjà présente n'est remplacée que si Wikidata en donne une.
+    // Autre entreprise (la précédente était une erreur) : tout est remplacé.
+    const same = !b.wikidata_id || b.wikidata_id === info.wikidataId;
+    const keep = <T,>(v: T | null, old: T | null) => v ?? (same ? old : null);
     await db
       .updateTable('brands')
       .set({
         wikidata_id: info.wikidataId,
-        description: info.description ?? b.description,
-        website: info.website ?? b.website,
-        country: info.country ?? b.country,
-        logo_name: logo ?? b.logo_name,
+        description: keep(info.description, b.description),
+        website: keep(info.website, b.website),
+        country: keep(info.country, b.country),
+        logo_name: logo ?? (same ? b.logo_name : null),
         info_status: 'ok',
         info_checked_at: new Date(),
         info_error: null,
+        info_context: r.context || null,
       })
       .where('id', '=', b.id)
       .execute();
-    if (logo && b.logo_name) await removeLogo(b.logo_name);
+    if (b.logo_name && (logo || !same)) await removeLogo(b.logo_name);
     return 'ok';
   } catch (e: any) {
     const msg = e?.name === 'TimeoutError' ? 'Wikidata ne répond pas (délai dépassé).' : e?.cause?.code === 'ENOTFOUND' ? 'Wikidata injoignable depuis le serveur.' : String(e?.message ?? e).slice(0, 300);
@@ -189,6 +312,7 @@ async function runQueue(log: FastifyBaseLogger) {
 export function startBrandInfoWorker(log: FastifyBaseLogger) {
   if (!config.brandInfo) return;
   setNewBrandHook(() => void runQueue(log));
+  setTimeout(() => void pruneUnusedBrands().catch(() => {}), 5_000);
   setTimeout(() => void runQueue(log), 15_000);
   setInterval(() => void runQueue(log), 30 * 60_000).unref();
 }

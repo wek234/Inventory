@@ -55,13 +55,13 @@ Les cookies de session ne circulent qu'en HTTPS : passez toujours par l'adresse 
 **Autres comptes** : Administration > Comptes. Deux rôles :
 
 - **Administrateur** : tous les droits ;
-- **Lecture seule** : tableau de bord et objets uniquement (liste, recherche, fiches), sans rien pouvoir modifier, ni exporter, ni imprimer d'étiquettes. Les espaces Paramètres et Administration, l'historique et les outils lui sont fermés.
+- **Lecture seule** : tableau de bord et objets uniquement (liste, recherche, fiches), sans rien pouvoir modifier, ni exporter, ni imprimer d'étiquettes. Le Classement, l'Administration, l'historique et les outils lui sont fermés.
 
 **Organisation du menu** :
 
 - **Tableau de bord**, **Objets** ;
 - **Outils** (groupe repliable, retenu ouvert ou fermé) : rangement, corbeille, historique, import, export ;
-- **Paramètres** : catégories (et leurs caractéristiques), emplacements, statuts, marques ;
+- **Classement** (groupe repliable, comme Outils) : catégories (et leurs caractéristiques), emplacements, statuts, marques ;
 - en bas, **Rechercher** (`Ctrl+K`) et le bouton du compte (initiale et identifiant) : il ouvre **Mon compte**, **Administration** (système, comptes, personnes ; administrateurs uniquement), le choix du **thème** et **Se déconnecter**.
 
 Dans **Mon compte**, le TOTP et les clés d'accès sont regroupés dans la même carte. Dans Administration > Comptes, un clic sur un compte ouvre sa page : identifiant (renommage, y compris le vôtre : la session reste ouverte, le nouvel identifiant sert à la connexion suivante), rôle, réinitialisation du mot de passe et du TOTP, déverrouillage, suppression. Personne ne peut modifier son propre rôle ni supprimer son propre compte.
@@ -194,7 +194,8 @@ Le conteneur doit pouvoir joindre `api.telegram.org`. Une nouvelle version n'est
 - **Recherche rapide** : `Ctrl+K` (ou `⌘K`) depuis n'importe quelle page : objets, emplacements, catégories, personnes et pages. Flèches pour choisir, Entrée pour ouvrir.
 - **Modification en masse** : cochez des objets dans la liste, puis « Modifier la sélection » pour changer d'un coup le statut, l'emplacement, la catégorie ou la personne.
 - **Dupliquer** : sur une fiche, crée un nouvel objet prérempli (caractéristiques comprises, sauf le n° de série).
-- **Marques** (Paramètres > Marques) : une marque est créée dès qu'un objet la porte. Son logo, son site officiel, son pays et une courte description sont cherchés automatiquement sur Wikidata, en tâche de fond (une marque par seconde, nouvel essai 24 h après une erreur réseau). Tout se corrige à la main sur la page de la marque ; une fiche modifiée à la main n'est plus écrasée, sauf avec « Chercher à nouveau ».
+- **Marques** (Classement > Marques) : une marque est créée dès qu'un objet la porte, et supprimée automatiquement quand plus aucun objet ne la porte, corbeille comprise (restaurer un objet ne fait donc rien perdre). Dans la liste des objets, un clic sur la marque ouvre sa page. Son logo, son site officiel, son pays et une courte description sont cherchés automatiquement sur Wikidata, en tâche de fond (une marque par seconde, nouvel essai 24 h après une erreur réseau).
+  - **Recherche contextuelle** : le domaine est déduit des catégories, noms et modèles des objets de la marque (audio et hi-fi, informatique, télévision et vidéo). Seule une entreprise de ce domaine est retenue : pour des enceintes, « KEF » donne le fabricant d'enceintes et « Audax » n'est jamais confondu avec la société d'énergie espagnole du même nom. Sans entreprise du bon domaine sur Wikidata, la marque reste « introuvable », avec la raison affichée sur sa page. Sans objet classé, seul un nom exact est accepté. Tout se corrige à la main sur la page de la marque ; une fiche modifiée à la main n'est plus écrasée, sauf avec « Chercher à nouveau ».
   - **Uniformiser** : la page liste les orthographes à regrouper (« Dell », « DELL », « dell », ou « Phillips » et « Philips ») ; vous choisissez celle à garder et tous les objets la prennent, avec une ligne dans leur historique. « Ce ne sont pas les mêmes » écarte un groupe d'orthographes proches. Renommer une marque corrige tous ses objets ; un nom déjà pris regroupe les deux marques.
   - **Page support** : adresse du support du fabricant, préremplie pour Dell, HP, Lenovo, Apple, Asus, Acer et Samsung. Avec `{sn}` dans l'adresse (Dell), la fiche d'un objet ouvre directement la page de son n° de série ; sinon elle ouvre la page support et propose de copier le n° de série.
   - Le conteneur doit pouvoir joindre `www.wikidata.org`, `commons.wikimedia.org` et `upload.wikimedia.org`. Pour désactiver la recherche : `BRAND_INFO=0` dans `/etc/inventory/inventory.env`, puis `systemctl restart inventory`.

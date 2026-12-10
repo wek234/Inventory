@@ -184,6 +184,7 @@ export interface BrandsTable {
   info_status: BrandInfoStatus;
   info_checked_at: Date | null;
   info_error: string | null;
+  info_context: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
