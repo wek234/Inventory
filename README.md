@@ -182,6 +182,8 @@ Le conteneur doit pouvoir joindre `api.telegram.org`. Une nouvelle version n'est
 - Sessions stockées en base (identifiant haché), cookies `__Host-`, `HttpOnly`, `Secure`, `SameSite=Lax`, 7 jours prolongés à l'usage mais jamais plus de 30 jours après la connexion (`SESSION_MAX_DAYS`), rotation à chaque étape de connexion, sessions actives visibles et révocables.
 - Jeton CSRF sur toutes les actions et contrôle de l'origine ; politique de sécurité du contenu stricte (aucun script ni style en ligne) ; HSTS et en-têtes de sécurité.
 - Requêtes SQL paramétrées ; sorties HTML échappées ; export CSV protégé contre l'injection de formules.
+- Droits des comptes en lecture seule vérifiés sur l'adresse décodée (une adresse encodée comme `/%61dministration` est traitée comme `/administration`) ; pages d'administration réservées aux administrateurs ; erreurs internes jamais détaillées au navigateur (page d'erreur générique, réponse JSON pour l'API).
+- Logos SVG envoyés à la main : refusés s'ils font appel à des ressources externes (`href`, `url()`, `@import`, entités).
 - Fichiers joints : 20 Mo max., type vérifié sur le contenu réel (images et PDF), stockés hors du dossier web sous un nom aléatoire, servis après authentification, PDF isolés (`sandbox`). Les photos sont réenregistrées sans leurs métadonnées (position GPS, appareil, date).
 - Import : les classeurs dont la décompression dépasserait 100 Mo ou dont le taux de compression est anormal sont refusés avant lecture.
 - Jetons d'API stockés sous forme d'empreinte uniquement, avec portée (lecture ou écriture) et expiration ; un compte en lecture seule ne peut créer que des jetons de lecture.

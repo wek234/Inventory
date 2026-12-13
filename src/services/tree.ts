@@ -60,6 +60,16 @@ export function descendantIds(tree: Tree, id: number): number[] {
   return out;
 }
 
+/** Totaux par nœud, sous-éléments compris (un seul passage, des feuilles vers les racines). */
+export function subtreeTotals(tree: Tree, direct: Map<number | null, number>): Map<number, number> {
+  const total = new Map<number, number>();
+  for (let i = tree.flat.length - 1; i >= 0; i--) {
+    const e = tree.flat[i];
+    total.set(e.id, e.children.reduce((s, c) => s + (total.get(c.id) ?? 0), direct.get(e.id) ?? 0));
+  }
+  return total;
+}
+
 // Chaîne des ancêtres + le nœud lui-même, de la racine vers le nœud.
 export function lineage(tree: Tree, id: number | null | undefined): TreeEntry[] {
   if (!id) return [];

@@ -5,7 +5,8 @@ import QRCode from 'qrcode';
 import { db } from '../db.js';
 import { config } from '../config.js';
 import { render, redirect, setFlash } from '../views.js';
-import { loadTree, descendantIds } from '../services/tree.js';
+import { loadTree, subtreeTotals } from '../services/tree.js';
+import { computeStats, columnChart, dashboardStats } from '../services/stats.js';
 import { displayValue, parseOptions } from '../services/attributes.js';
 import { audit } from '../services/audit.js';
 import { Body, str, id, intIn } from '../services/forms.js';
@@ -77,11 +78,13 @@ export async function miscRoutes(app: FastifyInstance) {
     const noStatus = Number((await db.selectFrom('items').select(db.fn.countAll<number>().as('n')).where('status_id', 'is', null).where('deleted_at', 'is', null).executeTakeFirstOrThrow()).n);
     const locRows = await db.selectFrom('items').select(['location_id', db.fn.countAll<number>().as('n')]).where('deleted_at', 'is', null).groupBy('location_id').execute();
     const locCount = new Map(locRows.map((r) => [r.location_id, Number(r.n)]));
-    const locTotal = (lid: number) => descendantIds(locs, lid).reduce((s, d) => s + (locCount.get(d) ?? 0), 0);
+    const locTotals = subtreeTotals(locs, locCount);
+    const locTotal = (lid: number) => locTotals.get(lid) ?? 0;
     const byLocation = locs.roots.map((r) => ({ ...r, n: locTotal(r.id) }));
     const catRows = await db.selectFrom('items').select(['category_id', db.fn.countAll<number>().as('n')]).where('deleted_at', 'is', null).groupBy('category_id').execute();
     const catCount = new Map(catRows.map((r) => [r.category_id, Number(r.n)]));
-    const byCategory = cats.roots.map((r) => ({ ...r, n: descendantIds(cats, r.id).reduce((s, d) => s + (catCount.get(d) ?? 0), 0) }));
+    const catTotals = subtreeTotals(cats, catCount);
+    const byCategory = cats.roots.map((r) => ({ ...r, n: catTotals.get(r.id) ?? 0 }));
     const unlocated = locCount.get(null) ?? 0;
     const uncategorized = catCount.get(null) ?? 0;
 
@@ -111,8 +114,7 @@ export async function miscRoutes(app: FastifyInstance) {
       .orderBy('items.id', 'desc')
       .limit(10)
       .execute();
-    const { computeStats, columnChart } = await import('../services/stats.js');
-    const st = await computeStats();
+    const st = await dashboardStats();
     return render(req, reply, 'dashboard', {
       statsMonths: columnChart(st.months.map((m) => ({ label: m.label, n: m.n })), { height: 110, labelEvery: 2 }),
       statsAdded: st.months.reduce((s, m) => s + m.n, 0),
@@ -136,7 +138,6 @@ export async function miscRoutes(app: FastifyInstance) {
 
   // ---- Statistiques ----
   app.get('/statistiques', async (req, reply) => {
-    const { computeStats, columnChart } = await import('../services/stats.js');
     const stats = await computeStats();
     return render(req, reply, 'stats', {
       title: 'Statistiques',
@@ -334,8 +335,7 @@ export async function miscRoutes(app: FastifyInstance) {
 
   app.get('/export/objets.csv', async (req, reply) => {
     const { items, values, cats, locs } = await exportRows(req.query as Record<string, unknown>);
-    const names: string[] = [];
-    for (const v of values) if (!names.includes(v.name)) names.push(v.name);
+    const names = [...new Set(values.map((v) => v.name))];
     const byItem = new Map<number, Map<string, string>>();
     for (const v of values) {
       if (!byItem.has(v.item_id)) byItem.set(v.item_id, new Map());
@@ -379,18 +379,31 @@ export async function miscRoutes(app: FastifyInstance) {
       db.selectFrom('maintenance').selectAll().orderBy('id').execute(),
       db.selectFrom('attachments').select(['id', 'item_id', 'kind', 'original_name', 'mime', 'size', 'sha256', 'created_at']).orderBy('id').execute(),
     ]);
+    // Regroupement par objet en un passage (au lieu de parcourir toutes les listes pour chaque objet).
+    const byItem = <T extends { item_id: number }>(list: T[]) => {
+      const m = new Map<number, T[]>();
+      for (const x of list) {
+        const l = m.get(x.item_id);
+        if (l) l.push(x);
+        else m.set(x.item_id, [x]);
+      }
+      return m;
+    };
+    const valuesOf = byItem(values), filesOf = byItem(attachments), maintenanceOf = byItem(maintenance);
+    const defsOf = new Map<number, typeof defs>();
+    for (const d of defs) defsOf.set(d.category_id, [...(defsOf.get(d.category_id) ?? []), d]);
     const data = {
       format: 'inventaire-export',
       version: 1,
       exporte_le: new Date().toISOString(),
       statuts: statuses,
       emplacements: locations,
-      categories: categories.map((c) => ({ ...c, caracteristiques: defs.filter((d) => d.category_id === c.id).map((d) => ({ ...d, options: parseOptions(d.options) })) })),
+      categories: categories.map((c) => ({ ...c, caracteristiques: (defsOf.get(c.id) ?? []).map((d) => ({ ...d, options: parseOptions(d.options) })) })),
       objets: items.map((i) => ({
         ...i,
-        caracteristiques: values.filter((v) => v.item_id === i.id).map((v) => ({ nom: v.name, type: v.type, unite: v.unit, valeur: displayValue(v), def_id: v.def_id })),
-        fichiers: attachments.filter((a) => a.item_id === i.id),
-        entretien: maintenance.filter((m) => m.item_id === i.id),
+        caracteristiques: (valuesOf.get(i.id) ?? []).map((v) => ({ nom: v.name, type: v.type, unite: v.unit, valeur: displayValue(v), def_id: v.def_id })),
+        fichiers: filesOf.get(i.id) ?? [],
+        entretien: maintenanceOf.get(i.id) ?? [],
       })),
       liens: links,
     };

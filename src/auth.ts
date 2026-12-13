@@ -52,10 +52,24 @@ function readOnlyAllowed(method: string, path: string) {
   return READ_ONLY_ALLOW_POST.some((re) => re.test(path));
 }
 
+/**
+ * Chemin tel que le routeur le comprend : « /%61dministration » désigne bien /administration.
+ * Les règles d'accès doivent porter sur ce chemin décodé, sinon un encodage les contournerait.
+ */
+export function canonicalPath(url: string): string | null {
+  const raw = url.split('?')[0];
+  if (!raw.includes('%')) return raw;
+  try {
+    const p = decodeURIComponent(raw);
+    return p.includes('\0') ? null : p;
+  } catch {
+    return null;
+  }
+}
+
 const LOGIN_FAILED = 'Identifiant ou mot de passe incorrect, ou compte temporairement verrouillé après plusieurs échecs.';
 
-function isPublic(url: string) {
-  const p = url.split('?')[0];
+function isPublic(p: string) {
   return p === '/login' || p.startsWith('/login/') || p === '/auth/oidc' || p.startsWith('/auth/oidc/') || p.startsWith('/static/') || p === '/health' || p === '/favicon.ico' || p === '/manifest.webmanifest' || p === '/sw.js';
 }
 
@@ -169,8 +183,10 @@ async function authPluginImpl(app: FastifyInstance) {
 
   // Chargement de la session sur chaque requête.
   app.addHook('onRequest', async (req, reply) => {
+    const path = canonicalPath(req.url);
+    if (path === null) return reply.code(400).type('text/plain; charset=utf-8').send('Adresse invalide.');
     // API : uniquement par jeton (en-tête Authorization), jamais par cookie (pas de CSRF possible).
-    if (req.url === '/api' || req.url.startsWith('/api/')) {
+    if (path === '/api' || path.startsWith('/api/')) {
       const auth = String(req.headers.authorization ?? '');
       const m = /^Bearer\s+(inv_[A-Za-z0-9_-]{20,80})$/.exec(auth);
       const row = m
@@ -229,7 +245,7 @@ async function authPluginImpl(app: FastifyInstance) {
     }
 
     const url = req.url;
-    if (isPublic(url)) return;
+    if (isPublic(path)) return;
     if (!req.user) {
       // Mémorise la page demandée (navigation uniquement : pas les ressources chargées automatiquement).
       const dest = req.headers['sec-fetch-dest'];
@@ -242,7 +258,7 @@ async function authPluginImpl(app: FastifyInstance) {
 
   // Contrôle CSRF + origine sur toutes les requêtes qui modifient des données.
   app.addHook('preHandler', async (req, reply) => {
-    const path = req.url.split('?')[0];
+    const path = canonicalPath(req.url) ?? '';
     const safeMethod = ['GET', 'HEAD', 'OPTIONS'].includes(req.method);
 
     // API : le jeton fait foi ; l'écriture exige un jeton « écriture ».
@@ -287,6 +303,11 @@ async function authPluginImpl(app: FastifyInstance) {
     // Message unique dans tous les cas d'échec : ne révèle ni l'existence du compte ni son verrouillage.
     const fail = () => render(req, reply, 'auth/login', { error: LOGIN_FAILED, username }, 401);
     if (ipBlocked(req.ip)) return fail();
+    // Un mot de passe ne dépasse jamais 256 caractères : inutile de hacher un envoi démesuré.
+    if (String(password).length > 1024) {
+      await registerFailure(req, undefined, 'mot de passe démesuré');
+      return fail();
+    }
     const user = await db.selectFrom('users').selectAll().where('username', '=', String(username).trim()).executeTakeFirst();
     if (!user) {
       await dummyVerify(String(password));

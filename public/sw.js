@@ -24,7 +24,11 @@ self.addEventListener('fetch', (event) => {
         const hit = await c.match(req);
         if (hit) return hit;
         const res = await fetch(req);
-        if (res.ok) c.put(req, res.clone());
+        if (res.ok) {
+          // Les anciennes versions du même fichier sont retirées du cache (sinon il grossit à chaque mise à jour).
+          for (const k of await c.keys()) if (new URL(k.url).pathname === url.pathname && k.url !== req.url) c.delete(k);
+          c.put(req, res.clone());
+        }
         return res;
       }),
     );

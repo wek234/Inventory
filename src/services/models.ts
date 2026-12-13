@@ -44,6 +44,7 @@ export async function modelsOfBrand(brand: string): Promise<{ model: string; n: 
     .where('items.model', '!=', '')
     .groupBy(sql`items.model COLLATE utf8mb4_bin`)
     .orderBy('n', 'desc')
+    .orderBy(sql`items.model COLLATE utf8mb4_bin`)
     .execute();
   return rows.map((r) => ({ model: String(r.model), n: Number(r.n) }));
 }

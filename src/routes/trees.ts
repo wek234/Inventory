@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { sql } from 'kysely';
 import { db, AttrType } from '../db.js';
 import { render, redirect, setFlash } from '../views.js';
-import { loadTree, descendantIds, lineage, nameTakenAmongSiblings, TreeTableName, Tree } from '../services/tree.js';
+import { loadTree, descendantIds, lineage, nameTakenAmongSiblings, subtreeTotals, TreeTableName, Tree } from '../services/tree.js';
 import { effectiveDefs, isAttrType, parseOptions } from '../services/attributes.js';
 import { audit } from '../services/audit.js';
 import { Body, str, optStr, id, intIn } from '../services/forms.js';
@@ -32,9 +32,7 @@ async function counts(kind: Kind, tree: Tree) {
     .groupBy(kind.itemColumn)
     .execute();
   const direct = new Map<number, number>(rows.map((r: any) => [Number(r[kind.itemColumn]), Number(r.n)]));
-  const total = new Map<number, number>();
-  for (const e of tree.flat) total.set(e.id, descendantIds(tree, e.id).reduce((s, d) => s + (direct.get(d) ?? 0), 0));
-  return { direct, total };
+  return { direct, total: subtreeTotals(tree, direct) };
 }
 
 // Caractéristiques affichées sur la page d'une catégorie : héritées (groupées par catégorie d'origine) et propres.
@@ -125,6 +123,8 @@ async function saveCategory(req: FastifyRequest, reply: FastifyReply, kind: Kind
   const related = [...futureAncestors, ...descendantIds(tree, node.id).filter((x) => x !== node.id)];
   const branchDefs = related.length ? await db.selectFrom('attribute_defs').select(['name', 'category_id']).where('category_id', 'in', related).execute() : [];
   const seen = new Map<string, string>();
+  // Caractéristiques de la catégorie absentes du formulaire envoyé (page ouverte deux fois…) : leur nom reste pris.
+  const untouched = new Set(current.filter((c) => !edited.some((e) => e.defId === c.id)).map((c) => c.name.toLocaleLowerCase('fr')));
   for (const d of [...edited, ...added]) {
     const label = d.name || (d.defId ? current.find((c) => c.id === d.defId)?.name : 'nouvelle ligne');
     if (!d.name) d.error = 'Nom obligatoire.';
@@ -134,6 +134,7 @@ async function saveCategory(req: FastifyRequest, reply: FastifyReply, kind: Kind
       const lower = d.name.toLocaleLowerCase('fr');
       const clash = branchDefs.find((b) => b.name.toLocaleLowerCase('fr') === lower);
       if (clash) d.error = `« ${d.name} » existe déjà dans cette branche (${tree.byId.get(clash.category_id)?.path}).`;
+      else if (untouched.has(lower)) d.error = `« ${d.name} » existe déjà sur cette catégorie.`;
       else if (seen.has(lower)) d.error = `« ${d.name} » apparaît deux fois sur la page.`;
       seen.set(lower, d.key);
     }

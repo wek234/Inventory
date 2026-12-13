@@ -6,7 +6,7 @@ import { db, AttrType } from '../db.js';
 import { render, redirect, setFlash } from '../views.js';
 import { randomToken } from '../security.js';
 import { loadTree, Tree } from '../services/tree.js';
-import { effectiveDefs, parseValue, ValueInput, replaceItemValues, EffectiveDef } from '../services/attributes.js';
+import { effectiveDefsByCategory, parseValue, ValueInput, replaceItemValues, EffectiveDef } from '../services/attributes.js';
 import { audit } from '../services/audit.js';
 import { Body, str, id } from '../services/forms.js';
 import { readWorkbook, detectLayout, zipInfo } from '../importer/read.js';
@@ -22,8 +22,7 @@ async function context(): Promise<BuildCtx & { defCache: Map<number | null, Effe
     db.selectFrom('statuses').selectAll().orderBy('sort_order').orderBy('name').execute(),
   ]);
   // Précharge les définitions effectives de chaque catégorie (accès synchrone pendant la construction).
-  const defCache = new Map<number | null, EffectiveDef[]>([[null, []]]);
-  for (const c of cats.flat) defCache.set(c.id, await effectiveDefs(cats, c.id));
+  const defCache = new Map<number | null, EffectiveDef[]>([[null, []], ...(await effectiveDefsByCategory(cats))]);
   return { cats, locs, statuses, defsFor: (cid) => defCache.get(cid ?? null) ?? [], defCache };
 }
 

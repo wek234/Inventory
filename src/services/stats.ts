@@ -2,7 +2,7 @@
 import { sql } from 'kysely';
 import { db } from '../db.js';
 import { config } from '../config.js';
-import { Tree, loadTree, descendantIds } from './tree.js';
+import { Tree, loadTree, subtreeTotals } from './tree.js';
 
 export interface Bar {
   label: string;
@@ -15,7 +15,8 @@ export interface Bar {
 const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 
 function treeBars(tree: Tree, counts: Map<number | null, number>, param: string, withSub: boolean): Bar[] {
-  const total = (id: number) => descendantIds(tree, id).reduce((s, d) => s + (counts.get(d) ?? 0), 0);
+  const totals = subtreeTotals(tree, counts);
+  const total = (id: number) => totals.get(id) ?? 0;
   return tree.flat
     .filter((e) => e.depth === 0)
     .map((e) => ({
@@ -75,6 +76,29 @@ async function byYear(): Promise<{ attr: string | null; bars: Bar[] }> {
   return { attr, bars };
 }
 
+/** Barres par marque (lien vers la page de la marque si elle existe), des plus fréquentes aux plus rares. */
+async function brandBars(counts: Map<string | null, number>): Promise<Bar[]> {
+  const brandIds = new Map((await db.selectFrom('brands').select(['id', 'name']).execute()).map((b) => [b.name, b.id]));
+  return [...counts]
+    .filter(([b]) => b)
+    .map(([b, n]) => ({ label: b as string, n, href: brandIds.has(b as string) ? `/marques/${brandIds.get(b as string)}` : `/objets?marque=${encodeURIComponent(b as string)}` }))
+    .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label, 'fr'));
+}
+
+/** Résumé du tableau de bord : ajouts sur 12 mois et marques, sans le reste des statistiques. */
+export async function dashboardStats() {
+  const rows = await db
+    .selectFrom('items')
+    .select([sql<string>`items.brand COLLATE utf8mb4_bin`.as('brand'), db.fn.countAll<number>().as('n')])
+    .where('deleted_at', 'is', null)
+    .where('brand', 'is not', null)
+    .where('brand', '!=', '')
+    .groupBy(sql`items.brand COLLATE utf8mb4_bin`)
+    .execute();
+  const [months, brands] = await Promise.all([addedByMonth(12), brandBars(new Map(rows.map((r) => [String(r.brand), Number(r.n)])))]);
+  return { months, brands };
+}
+
 export async function computeStats() {
   const [cats, locs] = await Promise.all([loadTree('categories'), loadTree('locations')]);
   const items = await db
@@ -99,12 +123,7 @@ export async function computeStats() {
     .where('attachments.kind', '=', 'photo')
     .where('items.deleted_at', 'is', null)
     .executeTakeFirstOrThrow();
-  const brandIds = new Map((await db.selectFrom('brands').select(['id', 'name']).execute()).map((b) => [b.name, b.id]));
-
-  const brands: Bar[] = [...byBrandMap]
-    .filter(([b]) => b)
-    .map(([b, n]) => ({ label: b as string, n, href: brandIds.has(b as string) ? `/marques/${brandIds.get(b as string)}` : `/objets?marque=${encodeURIComponent(b as string)}` }))
-    .sort((a, b) => b.n - a.n || a.label.localeCompare(b.label, 'fr'));
+  const brands = await brandBars(byBrandMap);
   const status: Bar[] = statuses.map((s) => ({ label: s.name, n: byStatusMap.get(s.id) ?? 0, href: `/objets?status=${s.id}`, color: s.color })).filter((b) => b.n > 0);
   if (byStatusMap.get(null)) status.push({ label: 'Sans statut', n: byStatusMap.get(null)!, href: '/objets?status=none', color: 'gris' });
 

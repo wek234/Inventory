@@ -15,6 +15,9 @@ import { startVersionWatcher } from './routes/admin.js';
 import { startBrandInfoWorker } from './services/brandinfo.js';
 import { purgeOldTrash } from './routes/features.js';
 import { sql } from 'kysely';
+import { canonicalPath } from './auth.js';
+
+const isApi = (url: string) => { const p = canonicalPath(url) ?? ''; return p === '/api' || p.startsWith('/api/'); };
 
 mkdirSync(config.dataDir, { recursive: true });
 
@@ -89,18 +92,25 @@ app.get('/health', async (_req, reply) => {
   return reply.type('text/plain').send('ok');
 });
 
-await app.register(authPlugin);
-await app.register(registerRoutes);
-
-app.setNotFoundHandler((req, reply) => render(req, reply, 'error', { title: 'Page introuvable', message: 'Cette page n’existe pas.' }, 404));
+// Gestionnaires d'erreur déclarés AVANT les routes : sinon les routes des plugins gardent celui de Fastify,
+// qui renvoie le message interne de l'erreur (requête SQL…) au navigateur.
+app.setNotFoundHandler((req, reply) => {
+  if (isApi(req.url)) return reply.code(404).send({ erreur: 'Adresse inconnue.' });
+  return render(req, reply, 'error', { title: 'Page introuvable', message: 'Cette page n’existe pas.' }, 404);
+});
 app.setErrorHandler((err: any, req, reply) => {
-  const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
+  const tooLarge = err.statusCode === 413 || err.code === 'FST_REQ_FILE_TOO_LARGE';
+  const status = tooLarge ? 413 : err.statusCode && err.statusCode >= 400 && err.statusCode < 500 ? err.statusCode : 500;
   if (status === 500) req.log.error(err);
   let message = 'Une erreur interne est survenue.';
-  if (status === 413 || err.code === 'FST_REQ_FILE_TOO_LARGE') message = `Fichier trop volumineux (${config.maxUploadBytes / 1024 / 1024} Mo maximum).`;
+  if (tooLarge) message = `Fichier trop volumineux (${config.maxUploadBytes / 1024 / 1024} Mo maximum).`;
   else if (status < 500) message = 'Requête invalide.';
-  return render(req, reply, 'error', { title: 'Erreur', message }, status === 413 || err.code === 'FST_REQ_FILE_TOO_LARGE' ? 413 : status);
+  if (isApi(req.url)) return reply.code(status).send({ erreur: message });
+  return render(req, reply, 'error', { title: 'Erreur', message }, status);
 });
+
+await app.register(authPlugin);
+await app.register(registerRoutes);
 
 // Ménage périodique : sessions expirées et imports abandonnés.
 setInterval(async () => {

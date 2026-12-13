@@ -2,7 +2,7 @@
   const sortLink = (key) => it.h.qs(it.params, { sort: key === 'name' ? null : key, dir: it.f.sort === key && it.f.dir === 'asc' ? 'desc' : null, page: null });
   const arrow = (key) => it.f.sort === key ? (it.f.dir === 'asc' ? ' ↑' : ' ↓') : '';
   const ariaSort = (key) => it.f.sort === key ? (it.f.dir === 'asc' ? 'ascending' : 'descending') : 'none';
-  const th = (key, label) => `<th aria-sort="${ariaSort(key)}"><a class="sort${it.f.sort === key ? ' active' : ''}" href="/objets${sortLink(key)}" hx-get="/objets${sortLink(key)}" hx-target="#resultats" hx-push-url="true">${label}${arrow(key)}</a></th>`;
+  const th = (key, label) => `<th aria-sort="${ariaSort(key)}"><a class="sort${it.f.sort === key ? ' active' : ''}" href="/objets${sortLink(key)}" hx-get="/objets${sortLink(key)}" hx-target="#resultats" hx-push-url="true">${it.h.esc(label)}${arrow(key)}</a></th>`;
 %>
 <input type="hidden" form="filtres" name="sort" value="<%= it.f.sort === 'name' ? '' : it.f.sort %>">
 <input type="hidden" form="filtres" name="dir" value="<%= it.f.dir === 'asc' ? '' : it.f.dir %>">
@@ -59,7 +59,7 @@
     <thead><tr>
       <% if (it.canEdit) { %><th class="sel"><input type="checkbox" data-select-page aria-label="Sélectionner tous les objets de la page"></th><% } %>
       <th class="thumb-col"><span class="sr-only">Photo</span></th>
-      <%~ th('name', 'Nom') %><% for (const c of cols) { %><%~ c.sort ? th(c.sort, c.label) : '<th>' + c.label + '</th>' %><% } %>
+      <%~ th('name', 'Nom') %><% for (const c of cols) { %><%~ c.sort ? th(c.sort, c.label) : '<th>' + it.h.esc(c.label) + '</th>' %><% } %>
     </tr></thead>
     <tbody>
     <% for (const i of it.items) { %>

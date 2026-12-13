@@ -5,7 +5,7 @@ import { resolveBrand, ensureBrand, cleanBrand, pruneUnusedBrands } from '../ser
 import { resolveModel, cleanModel } from '../services/models.js';
 import { db, AttrType } from '../db.js';
 import { loadTree, Tree } from '../services/tree.js';
-import { effectiveDefs, parseValue, displayValue, replaceItemValues, ValueInput, isAttrType } from '../services/attributes.js';
+import { effectiveDefs, effectiveDefsByCategory, parseValue, displayValue, replaceItemValues, ValueInput, isAttrType } from '../services/attributes.js';
 import { audit } from '../services/audit.js';
 import { parseFilters, buildItemQuery, orderItems, resolveFilters } from '../services/items.js';
 import { id } from '../services/forms.js';
@@ -19,20 +19,41 @@ async function trees() {
 }
 
 async function itemJson(itemId: number, cats: Tree, locs: Tree) {
-  const it = await db
-    .selectFrom('items')
-    .leftJoin('statuses', 'statuses.id', 'items.status_id')
-    .leftJoin('people', 'people.id', 'items.assigned_person_id')
-    .selectAll('items')
-    .select(['statuses.name as status_name', 'people.name as person_name'])
-    .where('items.id', '=', itemId)
-    .where('items.deleted_at', 'is', null)
-    .executeTakeFirst();
-  if (!it) return null;
-  const [values, files] = await Promise.all([
-    db.selectFrom('item_values').selectAll().where('item_id', '=', itemId).orderBy('sort_order').execute(),
-    db.selectFrom('attachments').select(['id', 'kind', 'original_name', 'mime', 'size', 'is_primary', 'created_at']).where('item_id', '=', itemId).execute(),
+  return (await itemsJson([itemId], cats, locs))[0] ?? null;
+}
+
+/** Plusieurs objets en trois requêtes (et non trois par objet), dans l'ordre des identifiants donnés. */
+async function itemsJson(ids: number[], cats: Tree, locs: Tree) {
+  if (!ids.length) return [];
+  const [rows, allValues, allFiles] = await Promise.all([
+    db
+      .selectFrom('items')
+      .leftJoin('statuses', 'statuses.id', 'items.status_id')
+      .leftJoin('people', 'people.id', 'items.assigned_person_id')
+      .selectAll('items')
+      .select(['statuses.name as status_name', 'people.name as person_name'])
+      .where('items.id', 'in', ids)
+      .where('items.deleted_at', 'is', null)
+      .execute(),
+    db.selectFrom('item_values').selectAll().where('item_id', 'in', ids).orderBy('item_id').orderBy('sort_order').orderBy('id').execute(),
+    db.selectFrom('attachments').select(['id', 'item_id', 'kind', 'original_name', 'mime', 'size', 'is_primary', 'created_at']).where('item_id', 'in', ids).orderBy('id').execute(),
   ]);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const group = <T extends { item_id: number }>(list: T[]) => {
+    const m = new Map<number, T[]>();
+    for (const x of list) {
+      const l = m.get(x.item_id);
+      if (l) l.push(x);
+      else m.set(x.item_id, [x]);
+    }
+    return m;
+  };
+  const valuesOf = group(allValues);
+  const filesOf = group(allFiles);
+  return ids.filter((i) => byId.has(i)).map((i) => itemShape(byId.get(i)!, valuesOf.get(i) ?? [], (filesOf.get(i) ?? []).map(({ item_id: _, ...f }) => f), cats, locs));
+}
+
+function itemShape(it: any, values: any[], files: any[], cats: Tree, locs: Tree) {
   return {
     id: it.id,
     nom: it.name,
@@ -180,8 +201,7 @@ export async function apiRoutes(app: FastifyInstance) {
     const base = buildItemQuery(f, cats, locs);
     const total = Number((await db.selectFrom(base.as('b')).select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirstOrThrow()).n);
     const rows = (await orderItems(base, f, cats, locs).limit(limit).offset(offset).execute()) as any[];
-    const objets: unknown[] = [];
-    for (const r of rows) objets.push(await itemJson(r.id, cats, locs));
+    const objets = await itemsJson(rows.map((r) => r.id), cats, locs);
     return { total, limit, offset, objets };
   });
 
@@ -264,8 +284,9 @@ export async function apiRoutes(app: FastifyInstance) {
   app.get('/categories', async () => {
     const { cats } = await trees();
     const out: unknown[] = [];
+    const all = await effectiveDefsByCategory(cats);
     for (const c of cats.flat) {
-      const defs = await effectiveDefs(cats, c.id);
+      const defs = all.get(c.id) ?? [];
       out.push({ id: c.id, nom: c.name, parent_id: c.parent_id, chemin: c.path, caracteristiques: defs.map((d) => ({ nom: d.name, type: d.type, unite: d.unit, options: d.optionList, facultative: !!d.optional, heritee: d.inherited })) });
     }
     return out;

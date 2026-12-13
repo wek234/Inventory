@@ -308,6 +308,7 @@ async function runQueue(log: FastifyBaseLogger) {
   }
   running = true;
   try {
+    let full = false;
     do {
       again = false;
       const todo = await db
@@ -317,12 +318,14 @@ async function runQueue(log: FastifyBaseLogger) {
         .orderBy('id')
         .limit(50)
         .execute();
+      // Plus de 50 marques en attente : la suite est traitée sans attendre le prochain passage.
+      full = todo.length === 50;
       for (const b of todo) {
         const r = await refreshBrand(b.id);
         log.info({ marque: b.name, resultat: r }, 'informations de marque');
         await new Promise((res) => setTimeout(res, 1000)); // une requête par seconde, par politesse
       }
-    } while (again);
+    } while (again || full);
   } catch (e) {
     log.warn({ err: e }, 'recherche des informations de marques interrompue');
   } finally {

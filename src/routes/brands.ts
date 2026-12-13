@@ -207,7 +207,7 @@ export async function brandRoutes(app: FastifyInstance) {
       setFlash(reply, 'erreur', 'Format non accepté : PNG, JPEG, WebP, GIF ou SVG.');
       return back();
     }
-    if (isSvg && /<!ENTITY|href\s*=\s*["']\s*(?:https?:|file:|data:|\/)/i.test(buf.toString('utf8'))) {
+    if (isSvg && /<!ENTITY|href\s*=\s*["']\s*(?:https?:|file:|data:|\/)|url\(\s*["']?\s*(?:https?:|file:|data:|\/)|@import/i.test(buf.toString('utf8'))) {
       setFlash(reply, 'erreur', 'Ce SVG fait appel à des ressources externes : exportez-le en PNG.');
       return back();
     }

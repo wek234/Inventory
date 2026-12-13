@@ -2,7 +2,7 @@
 // Ne compte pas : les caractéristiques marquées « facultative » sur la catégorie, ni ce qui est marqué « sans objet » sur l'objet.
 import { db } from '../db.js';
 import { Tree } from './tree.js';
-import { effectiveDefs } from './attributes.js';
+import { effectiveDefs, effectiveDefsByCategory } from './attributes.js';
 
 export const NA_PHOTO = 'photo';
 export const NA_SERIAL = 'serial';
@@ -15,10 +15,7 @@ export interface MissingField {
 
 async function requiredDefsByCategory(cats: Tree) {
   const map = new Map<number, string[]>();
-  for (const c of cats.flat) {
-    const defs = await effectiveDefs(cats, c.id);
-    map.set(c.id, defs.filter((d) => !d.optional).map((d) => d.name));
-  }
+  for (const [id, defs] of await effectiveDefsByCategory(cats)) map.set(id, defs.filter((d) => !d.optional).map((d) => d.name));
   return map;
 }
 

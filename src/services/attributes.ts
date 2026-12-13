@@ -45,6 +45,27 @@ export async function effectiveDefs(categoryTree: Tree, categoryId: number | nul
   return out;
 }
 
+/** Définitions applicables à chaque catégorie de l'arbre, en une seule requête (même résultat que effectiveDefs). */
+export async function effectiveDefsByCategory(categoryTree: Tree): Promise<Map<number, EffectiveDef[]>> {
+  const all = await db.selectFrom('attribute_defs').selectAll().execute();
+  const byCat = new Map<number, AttributeDef[]>();
+  for (const d of all) {
+    const list = byCat.get(d.category_id);
+    if (list) list.push(d);
+    else byCat.set(d.category_id, [d]);
+  }
+  for (const list of byCat.values()) list.sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+  const out = new Map<number, EffectiveDef[]>();
+  for (const c of categoryTree.flat) {
+    const defs: EffectiveDef[] = [];
+    for (const n of lineage(categoryTree, c.id)) {
+      for (const d of byCat.get(n.id) ?? []) defs.push({ ...d, optionList: parseOptions(d.options), ownerName: n.name, inherited: n.id !== c.id });
+    }
+    out.set(c.id, defs);
+  }
+  return out;
+}
+
 export interface ParsedValue {
   value_text: string | null;
   value_number: string | null;

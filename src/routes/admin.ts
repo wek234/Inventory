@@ -125,6 +125,10 @@ export const bytes = (n: number) => {
 };
 
 export async function adminRoutes(app: FastifyInstance) {
+  // Réservé aux administrateurs, en plus de la règle générale des comptes en lecture seule.
+  app.addHook('preHandler', async (req, reply) => {
+    if (req.user?.role !== 'admin') return reply.code(403).type('text/plain; charset=utf-8').send('Réservé aux administrateurs.');
+  });
   app.get('/administration', async (req, reply) => {
     const [osName, release, mariadbVersion, dbSize, migrations, counts, failures, lastImport, uploads] = await Promise.all([
       readOsName(),

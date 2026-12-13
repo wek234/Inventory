@@ -86,9 +86,16 @@ export async function runChecks(): Promise<Checks> {
   // introuvables sur Wikidata, et soit reconnues comme produit d'un fabricant, soit reprises au début du nom de leurs objets.
   const brands = await db.selectFrom('brands').select(['id', 'name', 'info_status', 'maker_hint', 'info_error']).execute();
   const brandsAsModels: BrandAsModel[] = [];
+  const itemsOfBrand = new Map<string, typeof items>();
+  for (const i of items) {
+    if (!i.brand) continue;
+    const l = itemsOfBrand.get(i.brand);
+    if (l) l.push(i);
+    else itemsOfBrand.set(i.brand, [i]);
+  }
   for (const b of brands) {
     if (b.info_status === 'ok' || b.info_status === 'manual' || ignored.has(`brandmodel:${b.name}`)) continue;
-    const own = items.filter((i) => i.brand === b.name);
+    const own = itemsOfBrand.get(b.name) ?? [];
     if (!own.length) continue;
     // Signal sûr : Wikidata y voit le produit d'un fabricant ; sinon, des objets nommés exactement comme la marque (« Yoga », « Power »).
     const k = brandKey(b.name);

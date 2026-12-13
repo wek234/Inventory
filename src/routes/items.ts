@@ -16,6 +16,7 @@ import { resolveModel, cleanModel, modelsOfBrand } from '../services/models.js';
 import { getPref, setPref, deletePref } from '../services/prefs.js';
 import { BASE_COLUMNS, DEFAULT_COLUMNS, MAX_ATTR_COLUMNS, resolveColumns } from '../services/columns.js';
 import { sql } from 'kysely';
+import { canonicalPath } from '../auth.js';
 
 const PAGE_SIZE = 50;
 const FREE_TYPES: AttrType[] = ['text', 'number', 'date', 'boolean', 'url'];
@@ -305,8 +306,7 @@ async function auditView(itemId: number, cats: Tree, locs: Tree) {
 export async function itemRoutes(app: FastifyInstance) {
   // Un objet dans la corbeille est en lecture seule : seule la restauration est possible.
   app.addHook('preHandler', async (req, reply) => {
-    const path = req.url.split('?')[0];
-    const m = /^\/objets\/(\d+)(\/[a-z-]+)?$/.exec(path);
+    const m = /^\/objets\/(\d+)(\/[a-z-]+)?$/.exec(canonicalPath(req.url) ?? '');
     if (!m) return;
     const action = m[2] ?? '';
     const mutating = req.method === 'POST' || action === '/modifier';
