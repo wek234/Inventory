@@ -9,6 +9,7 @@
 <% if (it.duplicateOf) { %><div class="flash info">Copie de <a href="/objets/<%= it.duplicateOf.id %>"><%= it.duplicateOf.name %></a> : vérifiez les informations, rien n’est enregistré avant « Créer l’objet ». Le n° de série, les photos et les documents ne sont pas copiés.</div><% } %>
 <% if (Object.keys(it.errors).length) { %><div class="flash erreur" role="alert">Le formulaire contient des erreurs : vérifiez les champs signalés.</div><% } %>
 <% if (it.brandSuggestion) { %><div class="flash info" role="alert">Vérifiez l’orthographe de la marque avant d’enregistrer.</div><% } %>
+<% if (it.modelSuggestion) { %><div class="flash info" role="alert">Vérifiez l’orthographe du modèle avant d’enregistrer.</div><% } %>
 <form method="post" action="<%= it.itemId ? '/objets/' + it.itemId : '/objets' %>" class="stack" novalidate>
   <input type="hidden" name="_csrf" value="<%= it.csrf %>">
   <p class="form-legend"><span class="req">*</span> information attendue, comptée dans la complétude de la fiche. Seul le nom est indispensable pour enregistrer ; le reste est facultatif.</p>
@@ -22,7 +23,7 @@
       </div>
       <div class="field">
         <label for="brand">Marque <span class="opt">facultatif</span></label>
-        <input id="brand" name="brand" type="text" value="<%= it.item.brand %>" maxlength="120" list="brand-list" autocomplete="off" placeholder="ex. Denon, Dell" class="<%= it.brandSuggestion ? 'invalid' : '' %>">
+        <input id="brand" name="brand" type="text" value="<%= it.item.brand %>" maxlength="120" list="brand-list" autocomplete="off" placeholder="ex. Denon, Dell" class="<%= it.brandSuggestion ? 'invalid' : '' %>" hx-get="/objets/formulaire/modeles" hx-include="this" hx-params="brand" hx-target="#model-list" hx-swap="outerHTML" hx-trigger="change, blur changed">
         <datalist id="brand-list"><% for (const b of it.brands) { %><option value="<%= b %>"></option><% } %></datalist>
         <% if (it.brandSuggestion) { const s = it.brandSuggestion; %>
         <div class="brand-suggest" role="group" aria-label="Orthographe de la marque">
@@ -36,7 +37,17 @@
       </div>
       <div class="field">
         <label for="model">Modèle <span class="opt">facultatif</span></label>
-        <input id="model" name="model" type="text" value="<%= it.item.model %>" maxlength="200" placeholder="ex. PMA-720AE, Latitude 5530">
+        <input id="model" name="model" type="text" value="<%= it.item.model %>" maxlength="200" placeholder="ex. PMA-720AE, Latitude 5530" list="model-list" autocomplete="off" class="<%= it.modelSuggestion ? 'invalid' : '' %>">
+        <%~ include('/items/_models', { models: it.models || [] }) %>
+        <% if (it.modelSuggestion) { const s = it.modelSuggestion; %>
+        <div class="brand-suggest" role="group" aria-label="Orthographe du modèle">
+          <span>« <strong><%= s.typed %></strong> » ressemble au modèle « <strong><%= s.suggestion %></strong> » déjà saisi pour <%= it.item.brand %>.</span>
+          <input type="hidden" name="model_suggested" value="<%= s.suggestion %>">
+          <input type="hidden" name="model_kept" value="<%= s.typed %>">
+          <button class="btn btn-sm btn-primary" type="submit" name="model_choice" value="use">Utiliser « <%= s.suggestion %> »</button>
+          <button class="btn btn-sm" type="submit" name="model_choice" value="keep">Garder « <%= s.typed %> »</button>
+        </div>
+        <% } else { %><span class="hint">Les modèles déjà saisis pour la marque sont proposés.</span><% } %>
       </div>
       <div class="field">
         <label for="serial">N° de série <span class="req" title="compté dans la complétude">*</span></label>

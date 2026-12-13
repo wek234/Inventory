@@ -32,9 +32,11 @@ const eta = new Eta({
 
 const dateFmt = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: config.timezone });
 const dayFmt = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeZone: 'UTC' });
+const shortDateFmt = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeZone: config.timezone });
 
 export const helpers = {
   dateTime: (d: Date | string | null) => (d ? dateFmt.format(new Date(d)) : ''),
+  date: (d: Date | string | null) => (d ? shortDateFmt.format(new Date(d)) : ''),
   day: (d: string | null) => (d ? dayFmt.format(new Date(d + 'T00:00:00Z')) : ''),
   num: formatNumber,
   value: displayValue,

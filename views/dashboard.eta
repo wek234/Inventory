@@ -101,6 +101,22 @@
     </section>
   </div>
 
+  <div class="dash-stats">
+    <section class="card">
+      <div class="card-head"><h2>Ajouts sur 12 mois</h2><span class="muted small"><%= it.h.plural(it.statsAdded, 'fiche', 'fiches') %></span></div>
+      <div class="card-body chart-scroll"><%~ it.statsMonths %></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Marques principales</h2><% if (it.canEdit) { %><a class="small" href="/statistiques">Toutes les statistiques</a><% } %></div>
+      <div class="card-body bars">
+        <% const mb = Math.max(1, ...it.topBrands.map((b) => b.n)); for (const b of it.topBrands) { %>
+        <a class="bar-row" href="<%= it.canEdit ? b.href : '/objets?marque=' + encodeURIComponent(b.label) %>"><span class="bar-label"><%= b.label %></span><progress class="bar" value="<%= b.n %>" max="<%= mb %>" aria-label="<%= b.label %> : <%= b.n %>"></progress><span class="bar-n"><%= it.h.num(b.n) %></span></a>
+        <% } %>
+        <% if (!it.topBrands.length) { %><p class="muted">Aucune marque renseignée.</p><% } %>
+      </div>
+    </section>
+  </div>
+
   <section class="card">
     <div class="card-head"><h2>Dernières modifications</h2><a class="small" href="/objets?sort=updated&dir=desc">Tout voir</a></div>
     <% if (!it.recent.length) { %>

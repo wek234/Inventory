@@ -26,7 +26,7 @@
     ['/objets', 'Objets', 'items', under('/objets')],
   ];
   const tools = it.canEdit ? [
-    ['/rangement', 'Rangement', 'scan'], ['/corbeille', 'Corbeille', 'trash'], ['/historique', 'Historique', 'history'], ['/import', 'Import', 'import'], ['/export', 'Export', 'export'],
+    ['/rangement', 'Rangement', 'scan'], ['/corbeille', 'Corbeille', 'trash'], ['/verifier', 'À vérifier', 'check'], ['/statistiques', 'Statistiques', 'chart'], ['/historique', 'Historique', 'history'], ['/import', 'Import', 'import'], ['/export', 'Export', 'export'],
   ] : [];
   const classement = it.canEdit ? [
     ['/categories', 'Catégories', 'categories'], ['/emplacements', 'Emplacements', 'locations'], ['/statuts', 'Statuts', 'statuses'], ['/marques', 'Marques', 'factory'],

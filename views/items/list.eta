@@ -6,6 +6,17 @@
   </div>
 </div>
 
+<% if (it.savedFilters.length) { %>
+<div class="saved-filters" aria-label="Mes recherches">
+  <span class="small muted">Mes recherches :</span>
+  <% for (const sf of it.savedFilters) { const active = sf.query === it.listQs.replace(/&?page=\d+/, ''); %>
+  <span class="chip<%= active ? ' active' : '' %>">
+    <a href="/objets?<%= sf.query %>"><%~ it.h.icon('bookmark') %><%= sf.name %></a>
+    <form method="post" action="/objets/recherches/<%= sf.id %>/supprimer" class="inline" data-confirm="Supprimer la recherche « <%= sf.name %> » ?"><input type="hidden" name="_csrf" value="<%= it.csrf %>"><button type="submit" class="chip-x" aria-label="Supprimer la recherche <%= sf.name %>" title="Supprimer">×</button></form>
+  </span>
+  <% } %>
+</div>
+<% } %>
 <form id="filtres" class="card card-body" method="get" action="/objets"
       hx-get="/objets" hx-target="#resultats" hx-push-url="true"
       hx-trigger="input changed delay:350ms from:(#filtres input[type=search]), change from:(#filtres select), change from:(#filtres input[type=checkbox]), submit">

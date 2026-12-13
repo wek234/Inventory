@@ -12,6 +12,9 @@ import { parseFilters, buildItemQuery, orderItems, filterParams, hasFilters, att
 import { removeStoredFiles } from './attachments.js';
 import { itemCompleteness, isValidNaField } from '../services/completeness.js';
 import { resolveBrand, ensureBrand, cleanBrand, supportLink, pruneUnusedBrands } from '../services/brands.js';
+import { resolveModel, cleanModel, modelsOfBrand } from '../services/models.js';
+import { getPref, setPref, deletePref } from '../services/prefs.js';
+import { BASE_COLUMNS, DEFAULT_COLUMNS, MAX_ATTR_COLUMNS, resolveColumns } from '../services/columns.js';
 import { sql } from 'kysely';
 
 const PAGE_SIZE = 50;
@@ -180,10 +183,10 @@ function formFromBody(body: Body): ItemForm {
   };
 }
 
-async function renderForm(req: FastifyRequest, reply: FastifyReply, opts: { item: ItemForm; itemId?: number; values: FormValue[]; errors?: Record<string, string>; status?: number; duplicateOf?: { id: number; name: string }; brandSuggestion?: { typed: string; suggestion: string } }) {
+async function renderForm(req: FastifyRequest, reply: FastifyReply, opts: { item: ItemForm; itemId?: number; values: FormValue[]; errors?: Record<string, string>; status?: number; duplicateOf?: { id: number; name: string }; brandSuggestion?: { typed: string; suggestion: string }; modelSuggestion?: { typed: string; suggestion: string } }) {
   const { cats, locs, statuses } = await lookups();
   const defs = await effectiveDefs(cats, opts.item.category_id);
-  const [brands, suggest] = await Promise.all([brandNames(), valueSuggestions(defs)]);
+  const [brands, suggest, models] = await Promise.all([brandNames(), valueSuggestions(defs), modelsOfBrand(cleanBrand(opts.item.brand))]);
   return render(
     req,
     reply,
@@ -202,6 +205,8 @@ async function renderForm(req: FastifyRequest, reply: FastifyReply, opts: { item
       brands,
       suggest,
       brandSuggestion: opts.brandSuggestion ?? null,
+      modelSuggestion: opts.modelSuggestion ?? null,
+      models: models.map((m) => m.model),
     },
     opts.status ?? 200,
   );
@@ -243,6 +248,27 @@ async function checkBrand(body: Body, item: ItemForm): Promise<{ ask?: { typed: 
     return { note: `marque « ${typed} » enregistrée sous « ${r.name} »` };
   }
   if (r.suggestion && !(choice === 'keep' && str(body, 'brand_kept', 200) === item.brand)) return { ask: { typed: item.brand, suggestion: r.suggestion } };
+  return {};
+}
+
+/** Même principe que la marque, pour le modèle, à l'intérieur de la marque (déjà corrigée). */
+async function checkModel(body: Body, item: ItemForm): Promise<{ ask?: { typed: string; suggestion: string }; note?: string }> {
+  item.model = cleanModel(item.model);
+  if (!item.brand || !item.model) return {};
+  const choice = str(body, 'model_choice', 10);
+  const suggested = cleanModel(str(body, 'model_suggested', 300));
+  if (choice === 'use' && suggested && (await modelsOfBrand(item.brand)).some((m) => m.model === suggested)) {
+    item.model = suggested;
+    return {};
+  }
+  const r = await resolveModel(item.brand, item.model);
+  if (!r) return {};
+  if (r.caseFixed) {
+    const typed = item.model;
+    item.model = r.name;
+    return { note: `modèle « ${typed} » enregistré sous « ${r.name} »` };
+  }
+  if (r.suggestion && !(choice === 'keep' && str(body, 'model_kept', 300) === item.model)) return { ask: { typed: item.model, suggestion: r.suggestion } };
   return {};
 }
 
@@ -321,7 +347,27 @@ export async function itemRoutes(app: FastifyInstance) {
       .executeTakeFirstOrThrow();
     const total = Number(countRow.n);
     const items = await orderItems(base, f, cats, locs).limit(PAGE_SIZE).offset((page - 1) * PAGE_SIZE).execute();
+    // Colonnes choisies par le compte, et valeurs des caractéristiques affichées en colonne.
+    const attrNames = await attributeNames();
+    const columns = resolveColumns(await getPref(req.user!.id, 'list_columns', DEFAULT_COLUMNS), attrNames);
+    const attrCols = columns.filter((c) => c.attr).map((c) => c.attr!);
+    const attrValues: Record<number, Record<string, string>> = {};
+    if (attrCols.length && items.length) {
+      const vals = await db.selectFrom('item_values').selectAll().where('item_id', 'in', items.map((i: any) => i.id)).where('name', 'in', attrCols).execute();
+      for (const v of vals) {
+        const s = valueSummary([v]);
+        (attrValues[v.item_id] ??= {})[v.name.toLocaleLowerCase('fr')] = s[v.name];
+      }
+    }
+    const savedFilters = await db.selectFrom('saved_filters').select(['id', 'name', 'query']).where('user_id', '=', req.user!.id).orderBy('name').execute();
     const data = {
+      columns,
+      attrValues,
+      allColumns: Object.entries(BASE_COLUMNS).map(([key, c]) => ({ key, label: c.label })),
+      attrNames,
+      maxAttrColumns: MAX_ATTR_COLUMNS,
+      savedFilters,
+      listQs,
       title: 'Objets',
       items: items.map((i: any) => ({
         ...i,
@@ -339,7 +385,6 @@ export async function itemRoutes(app: FastifyInstance) {
       cats: cats.flat,
       locs: locs.flat,
       statuses,
-      attrNames: await attributeNames(),
       sorts: SORTS,
       ops: OPS,
       manques: MANQUES,
@@ -354,6 +399,48 @@ export async function itemRoutes(app: FastifyInstance) {
     };
     if (isHtmx(req) && req.headers['hx-target'] === 'resultats') return render(req, reply, 'items/_results', data);
     return render(req, reply, 'items/list', data);
+  });
+
+  // ---- Colonnes de la liste (propres au compte) ----
+  app.post('/objets/colonnes', async (req, reply) => {
+    const body = req.body as Body;
+    if (str(body, 'action', 20) === 'defaut') await deletePref(req.user!.id, 'list_columns');
+    else {
+      const names = new Set((await attributeNames()).map((n) => n.toLocaleLowerCase('fr')));
+      const keys = strs(body, 'col', 130).filter((k) => k in BASE_COLUMNS || (k.startsWith('c:') && names.has(k.slice(2).toLocaleLowerCase('fr'))));
+      const attrs = keys.filter((k) => k.startsWith('c:'));
+      if (attrs.length > MAX_ATTR_COLUMNS) setFlash(reply, 'erreur', `${MAX_ATTR_COLUMNS} caractéristiques au plus : les premières sont gardées.`);
+      await setPref(req.user!.id, 'list_columns', [...keys.filter((k) => !k.startsWith('c:')), ...attrs.slice(0, MAX_ATTR_COLUMNS)]);
+    }
+    return redirect(req, reply, '/objets');
+  });
+
+  // ---- Recherches enregistrées (propres au compte) ----
+  app.post('/objets/recherches', async (req, reply) => {
+    const body = req.body as Body;
+    const name = str(body, 'name', 80);
+    // Seuls les paramètres connus de la liste sont gardés.
+    const params = new URLSearchParams(str(body, 'query', 2000));
+    const f = parseFilters(Object.fromEntries(params));
+    const query = helpers.qs(filterParams({ ...f, ids: [] })).slice(1);
+    if (!name || !query) {
+      setFlash(reply, 'erreur', !name ? 'Donnez un nom à la recherche.' : 'Aucun filtre à enregistrer.');
+      return redirect(req, reply, '/objets');
+    }
+    const count = await db.selectFrom('saved_filters').select(db.fn.countAll<number>().as('n')).where('user_id', '=', req.user!.id).executeTakeFirstOrThrow();
+    if (Number(count.n) >= 50) {
+      setFlash(reply, 'erreur', '50 recherches enregistrées au plus.');
+      return redirect(req, reply, '/objets');
+    }
+    await db.insertInto('saved_filters').values({ user_id: req.user!.id, name, query }).execute();
+    setFlash(reply, 'ok', `Recherche « ${name} » enregistrée.`);
+    return redirect(req, reply, `/objets?${query}`);
+  });
+  app.post('/objets/recherches/:sid/supprimer', async (req, reply) => {
+    const sid = id((req.params as Body).sid);
+    if (sid) await db.deleteFrom('saved_filters').where('id', '=', sid).where('user_id', '=', req.user!.id).execute();
+    setFlash(reply, 'ok', 'Recherche supprimée.');
+    return redirect(req, reply, '/objets');
   });
 
   // ---- Création ----
@@ -387,6 +474,9 @@ export async function itemRoutes(app: FastifyInstance) {
     if (Object.keys(v.errors).length) return renderForm(req, reply, { item: v.item, values: v.values, errors: v.errors, status: 422 });
     const bc = await checkBrand(body, v.item);
     if (bc.ask) return renderForm(req, reply, { item: v.item, values: v.values, brandSuggestion: bc.ask, status: 422 });
+    const mc = await checkModel(body, v.item);
+    if (mc.ask) return renderForm(req, reply, { item: v.item, values: v.values, modelSuggestion: mc.ask, status: 422 });
+    const notes = [bc.note, mc.note].filter(Boolean).join(', ');
     const newId = await db.transaction().execute(async (trx) => {
       const r = await trx.insertInto('items').values(itemRow(v.item, v.qty)).executeTakeFirstOrThrow();
       const itemId = Number(r.insertId);
@@ -395,7 +485,7 @@ export async function itemRoutes(app: FastifyInstance) {
       return itemId;
     });
     await audit(req, 'objet', newId, 'creation', `Création de « ${v.item.name} »`);
-    setFlash(reply, 'ok', bc.note ? `Objet créé (${bc.note}).` : 'Objet créé.');
+    setFlash(reply, 'ok', notes ? `Objet créé (${notes}).` : 'Objet créé.');
     return redirect(req, reply, `/objets/${newId}`);
   });
 
@@ -406,6 +496,12 @@ export async function itemRoutes(app: FastifyInstance) {
     const defs = await effectiveDefs(cats, id(q.category_id));
     const values = await valuesFromBody(q);
     return render(req, reply, 'items/_attributes', { attrs: arrange(defs, values), errors: {}, freeTypes: FREE_TYPES, suggest: await valueSuggestions(defs) });
+  });
+  app.get('/objets/formulaire/modeles', async (req, reply) => {
+    const brand = cleanBrand(str(req.query as Body, 'brand', 200));
+    const r = await resolveBrand(brand);
+    const models = await modelsOfBrand(r?.caseFixed ? r.name : brand);
+    return render(req, reply, 'items/_models', { models: models.map((m) => m.model) });
   });
   app.get('/objets/formulaire/ligne-libre', async (req, reply) => {
     return render(req, reply, 'items/_free_row', { row: { name: '', type: 'text', unit: '', raw: '' }, i: 0, error: null, freeTypes: FREE_TYPES });
@@ -511,6 +607,9 @@ export async function itemRoutes(app: FastifyInstance) {
     if (Object.keys(v.errors).length) return renderForm(req, reply, { item: v.item, itemId, values: v.values, errors: v.errors, status: 422 });
     const bc = await checkBrand(body, v.item);
     if (bc.ask) return renderForm(req, reply, { item: v.item, itemId, values: v.values, brandSuggestion: bc.ask, status: 422 });
+    const mc = await checkModel(body, v.item);
+    if (mc.ask) return renderForm(req, reply, { item: v.item, itemId, values: v.values, modelSuggestion: mc.ask, status: 422 });
+    const notes = [bc.note, mc.note].filter(Boolean).join(', ');
     const before = await auditView(itemId, cats, locs);
     const beforeValues = valueSummary(await db.selectFrom('item_values').selectAll().where('item_id', '=', itemId).execute());
     await db.transaction().execute(async (trx) => {
@@ -527,7 +626,7 @@ export async function itemRoutes(app: FastifyInstance) {
     }
     if (Object.keys(changes).length) await audit(req, 'objet', itemId, 'modification', `Modification de « ${v.item.name} »`, changes);
     if (changes['Marque']) await pruneUnusedBrands();
-    setFlash(reply, 'ok', bc.note ? `Modifications enregistrées (${bc.note}).` : 'Modifications enregistrées.');
+    setFlash(reply, 'ok', notes ? `Modifications enregistrées (${notes}).` : 'Modifications enregistrées.');
     return redirect(req, reply, `/objets/${itemId}`);
   });
 

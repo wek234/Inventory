@@ -1,0 +1,65 @@
+<% layout('/layout') %>
+<% const s = it.stats; const max = (bars, extra = 0) => Math.max(1, extra, ...bars.map((b) => b.n)); %>
+<div class="page-head"><div><h1>Statistiques</h1><p class="muted small">Hors corbeille. Chaque barre ouvre la liste correspondante.</p></div></div>
+<div class="stack">
+  <div class="grid-5">
+    <div class="card stat"><div class="n"><%= it.h.num(s.totals.items) %></div><div class="l">fiches</div></div>
+    <div class="card stat"><div class="n"><%= it.h.num(s.totals.units) %></div><div class="l">unités (lots compris)</div></div>
+    <div class="card stat"><div class="n"><%= it.h.num(s.totals.brands) %></div><div class="l">marques</div></div>
+    <div class="card stat"><div class="n"><%= s.totals.items ? Math.round(100 * s.totals.withPhoto / s.totals.items) : 0 %> %</div><div class="l">fiches avec photo</div></div>
+    <div class="card stat"><div class="n"><%= it.h.num(s.totals.assigned) %></div><div class="l">objets attribués</div></div>
+  </div>
+
+  <section class="card">
+    <div class="card-head"><h2>Ajouts par mois</h2><span class="muted small">12 derniers mois, d’après la date de création des fiches</span></div>
+    <div class="card-body chart-scroll"><%~ it.monthsChart %></div>
+  </section>
+
+  <div class="grid-2">
+    <% for (const [title, bars, none, noneHref] of [['Par catégorie', s.categories, s.noCategory, '/objets?cat=none'], ['Par emplacement', s.locations, s.noLocation, '/objets?loc=none']]) { const m = max(bars, none); %>
+    <section class="card">
+      <div class="card-head"><h2><%= title %></h2></div>
+      <div class="card-body bars">
+        <% for (const b of bars) { %>
+        <a class="bar-row" href="<%= b.href %>"><span class="bar-label"><strong><%= b.label %></strong></span><progress class="bar" value="<%= b.n %>" max="<%= m %>" aria-label="<%= b.label %> : <%= b.n %>"></progress><span class="bar-n"><%= it.h.num(b.n) %></span></a>
+          <% for (const c of (b.sub || [])) { %>
+          <a class="bar-row bar-sub" href="<%= c.href %>"><span class="bar-label"><%= c.label %></span><progress class="bar bar-bleu" value="<%= c.n %>" max="<%= m %>" aria-label="<%= c.label %> : <%= c.n %>"></progress><span class="bar-n"><%= it.h.num(c.n) %></span></a>
+          <% } %>
+        <% } %>
+        <% if (none) { %><a class="bar-row" href="<%= noneHref %>"><span class="bar-label muted">Non renseigné</span><progress class="bar bar-gris" value="<%= none %>" max="<%= m %>"></progress><span class="bar-n"><%= it.h.num(none) %></span></a><% } %>
+      </div>
+    </section>
+    <% } %>
+  </div>
+
+  <div class="grid-2">
+    <section class="card">
+      <div class="card-head"><h2>Par marque</h2><span class="muted small"><%= it.h.plural(s.brands.length, 'marque', 'marques') %></span></div>
+      <div class="card-body bars">
+        <% const mb = max(s.brands, s.noBrand); for (const b of s.brands.slice(0, 25)) { %>
+        <a class="bar-row" href="<%= b.href %>"><span class="bar-label"><%= b.label %></span><progress class="bar" value="<%= b.n %>" max="<%= mb %>" aria-label="<%= b.label %> : <%= b.n %>"></progress><span class="bar-n"><%= it.h.num(b.n) %></span></a>
+        <% } %>
+        <% if (s.brands.length > 25) { %><p class="small muted"><%= s.brands.length - 25 %> autres marques : voir <a href="/marques">Classement › Marques</a>.</p><% } %>
+        <% if (s.noBrand) { %><a class="bar-row" href="/objets?marque=none"><span class="bar-label muted">Sans marque</span><progress class="bar bar-gris" value="<%= s.noBrand %>" max="<%= mb %>"></progress><span class="bar-n"><%= it.h.num(s.noBrand) %></span></a><% } %>
+      </div>
+    </section>
+    <div class="stack">
+      <section class="card">
+        <div class="card-head"><h2>Par statut</h2></div>
+        <div class="card-body bars">
+          <% const ms = max(s.status); for (const b of s.status) { %>
+          <a class="bar-row" href="<%= b.href %>"><span class="bar-label"><%= b.label %></span><progress class="bar bar-<%= b.color %>" value="<%= b.n %>" max="<%= ms %>" aria-label="<%= b.label %> : <%= b.n %>"></progress><span class="bar-n"><%= it.h.num(b.n) %></span></a>
+          <% } %>
+          <% if (!s.status.length) { %><p class="muted">Aucun objet.</p><% } %>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>Par année</h2><span class="muted small"><%= s.years.attr ? 'caractéristique « ' + s.years.attr + ' »' : '' %></span></div>
+        <div class="card-body">
+          <% if (s.years.bars.length) { %><div class="chart-scroll"><%~ it.yearsChart %></div>
+          <% } else { %><p class="muted small">Ajoutez une caractéristique « Année » à vos catégories pour voir cette répartition.</p><% } %>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>

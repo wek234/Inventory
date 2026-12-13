@@ -403,6 +403,22 @@
     }
   });
 
+  // ---------- Menus déroulants (colonnes, enregistrer la recherche) : un seul ouvert, fermés au clic ailleurs ----------
+  document.addEventListener('click', function (e) {
+    document.querySelectorAll('details[data-pop][open]').forEach(function (d) { if (!d.contains(e.target)) d.open = false; });
+  });
+  document.addEventListener('toggle', function (e) {
+    var d = e.target;
+    if (d.matches && d.matches('details[data-pop]') && d.open) {
+      document.querySelectorAll('details[data-pop][open]').forEach(function (o) { if (o !== d) o.open = false; });
+      var first = d.querySelector('input[type=text]');
+      if (first) setTimeout(function () { first.focus(); }, 0);
+    }
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') document.querySelectorAll('details[data-pop][open]').forEach(function (d) { d.open = false; });
+  });
+
   // ---------- Menu du compte : se ferme au clic ailleurs ou avec Échap ----------
   var userMenu = document.querySelector('[data-user-menu]');
   if (userMenu) {

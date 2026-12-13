@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { db, type Database, type Brand } from '../db.js';
 import { config } from '../config.js';
+import { casing } from './models.js';
 
 type Exec = Kysely<Database> | Transaction<Database>;
 
@@ -71,7 +72,7 @@ export async function resolveBrand(raw: string): Promise<BrandResolution | null>
   const brands = await db.selectFrom('brands').select('name').execute();
   if (brands.some((b) => b.name === input)) return { name: input, caseFixed: false, suggestion: null };
   const usage = await brandUsage();
-  const byUse = (a: string, b: string) => (usage.get(b) ?? 0) - (usage.get(a) ?? 0) || a.localeCompare(b, 'fr');
+  const byUse = (a: string, b: string) => (usage.get(b) ?? 0) - (usage.get(a) ?? 0) || casing(b) - casing(a) || a.localeCompare(b, 'fr');
   // Même mot à la casse près : l'orthographe la plus utilisée gagne, sans question.
   const sameCase = brands.map((b) => b.name).filter((n) => n.toLocaleLowerCase('fr') === input.toLocaleLowerCase('fr')).sort(byUse);
   if (sameCase.length) return { name: sameCase[0], caseFixed: true, suggestion: null };
@@ -171,7 +172,7 @@ export async function brandGroups(): Promise<BrandGroup[]> {
   const out: BrandGroup[] = [];
   for (const idx of groups.values()) {
     if (idx.length < 2) continue;
-    const members = idx.map((i) => ({ ...brands[i], count: usage.get(brands[i].name) ?? 0 })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'fr'));
+    const members = idx.map((i) => ({ ...brands[i], count: usage.get(brands[i].name) ?? 0 })).sort((a, b) => b.count - a.count || casing(b.name) - casing(a.name) || a.name.localeCompare(b.name, 'fr'));
     const lower = new Set(members.map((m) => m.name.toLocaleLowerCase('fr')));
     out.push({ kind: lower.size === 1 ? 'casse' : 'proche', brands: members });
   }

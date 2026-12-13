@@ -9,6 +9,11 @@ import { Body, str, optStr, id } from '../services/forms.js';
 import { config } from '../config.js';
 import { brandGroups, brandUsage, cleanBrand, mergeBrands, logoPath, removeLogo, defaultSupportUrl, ignoreBrandGroup } from '../services/brands.js';
 import { refreshBrand } from '../services/brandinfo.js';
+import { checkMultipartCsrf } from '../auth.js';
+import { fileTypeFromBuffer } from 'file-type';
+import sharp from 'sharp';
+import { randomToken } from '../security.js';
+import { logoDir } from '../services/brands.js';
 
 const STATUS_LABELS: Record<string, string> = {
   pending: 'recherche en attente',
@@ -162,6 +167,65 @@ export async function brandRoutes(app: FastifyInstance) {
     const msg = { ok: 'Informations mises à jour depuis Wikidata.', notfound: 'Aucune entreprise correspondante trouvée sur Wikidata.', error: 'La recherche a échoué (voir le détail ci-dessous).', skipped: 'Recherche ignorée.' }[r];
     setFlash(reply, r === 'ok' ? 'ok' : 'erreur', msg);
     return redirect(req, reply, `/marques/${brand.id}`);
+  });
+
+  // Logo envoyé à la main (marque introuvable sur Wikidata, ou logo à remplacer) : PNG, JPEG, WebP, GIF ou SVG, converti en PNG 256 px.
+  app.post('/marques/:id/logo', async (req, reply) => {
+    const bid = id((req.params as Body).id);
+    const brand = bid ? await db.selectFrom('brands').select(['id', 'name', 'logo_name', 'info_status']).where('id', '=', bid).executeTakeFirst() : undefined;
+    if (!brand) return reply.callNotFound();
+    if (!req.isMultipart()) return reply.code(400).send('Formulaire invalide');
+    const back = () => redirect(req, reply, `/marques/${brand.id}`);
+    let csrfOk = false;
+    let buf: Buffer | null = null;
+    try {
+      for await (const part of req.parts()) {
+        if (!csrfOk) {
+          if (part.type === 'field' && part.fieldname === '_csrf' && checkMultipartCsrf(req, part.value)) {
+            csrfOk = true;
+            continue;
+          }
+          return reply.code(403).type('text/plain; charset=utf-8').send('Jeton de sécurité invalide ou expiré. Rechargez la page et recommencez.');
+        }
+        if (part.type === 'file') {
+          const b = await part.toBuffer();
+          if (!buf && b.length) buf = b;
+        }
+      }
+    } catch {
+      setFlash(reply, 'erreur', 'Fichier trop volumineux.');
+      return back();
+    }
+    if (!buf) {
+      setFlash(reply, 'erreur', 'Choisissez une image.');
+      return back();
+    }
+    const ft = await fileTypeFromBuffer(buf);
+    const head = buf.subarray(0, 4096).toString('utf8');
+    const isSvg = !ft && /<svg[\s>]/i.test(head) && buf.length < 2 * 1024 * 1024;
+    if (!(ft && ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(ft.mime)) && !isSvg) {
+      setFlash(reply, 'erreur', 'Format non accepté : PNG, JPEG, WebP, GIF ou SVG.');
+      return back();
+    }
+    if (isSvg && /<!ENTITY|href\s*=\s*["']\s*(?:https?:|file:|data:|\/)/i.test(buf.toString('utf8'))) {
+      setFlash(reply, 'erreur', 'Ce SVG fait appel à des ressources externes : exportez-le en PNG.');
+      return back();
+    }
+    let png: Buffer;
+    try {
+      png = await sharp(buf, { limitInputPixels: 25_000_000, density: isSvg ? 144 : undefined }).resize(256, 256, { fit: 'inside', withoutEnlargement: !isSvg }).png().toBuffer();
+    } catch {
+      setFlash(reply, 'erreur', 'Image illisible.');
+      return back();
+    }
+    const name = `${randomToken(18)}.png`;
+    await fs.mkdir(logoDir(), { recursive: true, mode: 0o750 });
+    await fs.writeFile(logoPath(name), png, { mode: 0o640 });
+    await db.updateTable('brands').set({ logo_name: name, info_status: brand.info_status === 'off' ? 'off' : 'manual' }).where('id', '=', brand.id).execute();
+    await removeLogo(brand.logo_name);
+    await audit(req, 'marque', brand.id, 'modification', `Logo de « ${brand.name} » envoyé à la main`);
+    setFlash(reply, 'ok', 'Logo enregistré.');
+    return back();
   });
 
   app.post('/marques/:id/logo/supprimer', async (req, reply) => {

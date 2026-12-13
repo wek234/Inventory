@@ -300,9 +300,38 @@ const m005: Migration = {
   },
 };
 
+// 1.7 : fabricant d'une « marque » qui est en fait un produit (iMac → Apple), préférences par compte, recherches enregistrées.
+const m006: Migration = {
+  async up(db) {
+    await sql`ALTER TABLE brands ADD COLUMN maker_hint VARCHAR(120) NULL AFTER info_context`.execute(db);
+    // Les marques introuvables sont revérifiées une fois, pour détecter les produits.
+    await sql`UPDATE brands SET info_status = 'pending' WHERE info_status = 'notfound'`.execute(db);
+    await sql`CREATE TABLE user_prefs (
+      user_id INT UNSIGNED NOT NULL,
+      k VARCHAR(64) NOT NULL,
+      v TEXT NOT NULL,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (user_id, k),
+      CONSTRAINT fk_prefs_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`.execute(db);
+    await sql`CREATE TABLE saved_filters (
+      id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+      user_id INT UNSIGNED NOT NULL,
+      name VARCHAR(80) NOT NULL,
+      query VARCHAR(2000) NOT NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      KEY idx_saved_user (user_id),
+      CONSTRAINT fk_saved_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`.execute(db);
+  },
+  async down() {
+    throw new Error('Pas de retour arrière automatique');
+  },
+};
+
 class Provider implements MigrationProvider {
   async getMigrations() {
-    return { '001_init': m001, '002_dashboard': m002, '003_v14': m003, '004_marques': m004, '005_marques_contexte': m005 };
+    return { '001_init': m001, '002_dashboard': m002, '003_v14': m003, '004_marques': m004, '005_marques_contexte': m005, '006_v17': m006 };
   }
 }
 

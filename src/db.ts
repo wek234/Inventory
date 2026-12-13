@@ -185,10 +185,26 @@ export interface BrandsTable {
   info_checked_at: Date | null;
   info_error: string | null;
   info_context: string | null;
+  maker_hint: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
+export interface UserPrefsTable {
+  user_id: number;
+  k: string;
+  v: string;
+  updated_at: Generated<Date>;
+}
+export interface SavedFiltersTable {
+  id: Generated<number>;
+  user_id: number;
+  name: string;
+  query: string;
+  created_at: Generated<Date>;
+}
 export interface Database {
+  user_prefs: UserPrefsTable;
+  saved_filters: SavedFiltersTable;
   brands: BrandsTable;
   users: UsersTable;
   sessions: SessionsTable;

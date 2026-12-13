@@ -1,6 +1,7 @@
 // Import Excel / CSV en trois étapes : envoi du fichier, correspondance des colonnes, aperçu modifiable puis import.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { resolveBrand, ensureBrand, cleanBrand } from '../services/brands.js';
+import { resolveModel, cleanModel } from '../services/models.js';
 import { db, AttrType } from '../db.js';
 import { render, redirect, setFlash } from '../views.js';
 import { randomToken } from '../security.js';
@@ -319,6 +320,26 @@ export async function importRoutes(app: FastifyInstance) {
       for (const p of prepared) {
         const b = cleanBrand(p.row.brand);
         p.row.brand = b ? canon.get(b.toLocaleLowerCase('fr')) ?? b : '';
+      }
+      // Modèles : même règle à l'intérieur de chaque marque (modèles connus, sinon l'orthographe la plus fréquente du fichier).
+      const mCounts = new Map<string, Map<string, number>>();
+      for (const p of prepared) {
+        const m = cleanModel(p.row.model);
+        if (!m || !p.row.brand) continue;
+        const k = `${p.row.brand}\u0000${m.toLocaleLowerCase('fr')}`;
+        const c = mCounts.get(k) ?? new Map<string, number>();
+        c.set(m, (c.get(m) ?? 0) + 1);
+        mCounts.set(k, c);
+      }
+      const mCanon = new Map<string, string>();
+      for (const [k, c] of mCounts) {
+        const brand = k.split('\u0000')[0];
+        const known = await resolveModel(brand, [...c.keys()][0]);
+        mCanon.set(k, known && (known.caseFixed || c.has(known.name)) && known.name.toLocaleLowerCase('fr') === k.split('\u0000')[1] ? known.name : [...c.entries()].sort((a, b) => b[1] - a[1])[0][0]);
+      }
+      for (const p of prepared) {
+        const m = cleanModel(p.row.model);
+        p.row.model = m && p.row.brand ? mCanon.get(`${p.row.brand}\u0000${m.toLocaleLowerCase('fr')}`) ?? m : m;
       }
       let n = 0;
       for (const p of prepared) {

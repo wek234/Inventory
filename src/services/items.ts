@@ -14,7 +14,7 @@ export interface ItemFilters {
   op: 'eq' | 'contains' | 'gt' | 'lt' | 'exists' | 'missing';
   val: string;
   lot: boolean;
-  sort: 'name' | 'brand' | 'model' | 'category' | 'location' | 'status' | 'updated' | 'created';
+  sort: string; // une clé de SORTS, ou « c:Nom » pour une caractéristique
   dir: 'asc' | 'desc';
   ids: number[]; // sélection explicite (étiquettes, export) : remplace les autres filtres
   manque: '' | 'photo' | 'serie' | 'carac'; // fiches incomplètes
@@ -30,10 +30,13 @@ export const MANQUES: Record<Exclude<ItemFilters['manque'], ''>, string> = {
   carac: 'Caractéristiques manquantes',
 };
 
-export const SORTS: Record<ItemFilters['sort'], string> = {
+export const SORTS: Record<string, string> = {
   name: 'Nom',
   brand: 'Marque',
   model: 'Modèle',
+  serial: 'N° de série',
+  quantity: 'Quantité',
+  person: 'Attribué à',
   category: 'Catégorie',
   location: 'Emplacement',
   status: 'Statut',
@@ -63,7 +66,7 @@ export function parseFilters(q: Record<string, unknown>): ItemFilters {
     op: op in OPS ? op : 'contains',
     val: s('val'),
     lot: s('lot') === '1',
-    sort: sort in SORTS ? sort : 'name',
+    sort: sort in SORTS || /^c:[^\u0000-\u001f]{1,120}$/.test(sort) ? sort : 'name',
     dir: s('dir') === 'desc' ? 'desc' : 'asc',
     manque: (['photo', 'serie', 'carac'].includes(s('manque')) ? s('manque') : '') as ItemFilters['manque'],
     etiquette: s('etiquette') === 'jamais' ? 'jamais' : '',
@@ -231,6 +234,15 @@ export function orderItems(qb: any, f: ItemFilters, catTree?: Tree, locTree?: Tr
     case 'model':
       qb = qb.orderBy(sql`(items.model IS NULL OR items.model = '')`, 'asc').orderBy('items.model', f.dir).orderBy('items.brand', f.dir);
       break;
+    case 'serial':
+      qb = qb.orderBy(sql`(items.serial IS NULL OR items.serial = '')`, 'asc').orderBy('items.serial', f.dir);
+      break;
+    case 'quantity':
+      qb = qb.orderBy('items.quantity', f.dir);
+      break;
+    case 'person':
+      qb = qb.orderBy(sql`(people.name IS NULL)`, 'asc').orderBy('people.name', f.dir);
+      break;
     case 'updated':
       qb = qb.orderBy('items.updated_at', f.dir);
       break;
@@ -238,7 +250,17 @@ export function orderItems(qb: any, f: ItemFilters, catTree?: Tree, locTree?: Tr
       qb = qb.orderBy('items.created_at', f.dir);
       break;
     default:
-      qb = qb.orderBy('items.name', f.dir);
+      if (f.sort.startsWith('c:')) {
+        // Caractéristique : valeurs vides en dernier, puis nombre, date, texte.
+        const name = f.sort.slice(2);
+        const v = (col: string) => sql`(SELECT ${sql.ref('cv.' + col)} FROM item_values cv WHERE cv.item_id = items.id AND cv.name = ${name} LIMIT 1)`;
+        qb = qb
+          .orderBy(sql`(${v('value_number')} IS NULL AND ${v('value_date')} IS NULL AND ${v('value_text')} IS NULL AND ${v('value_bool')} IS NULL)`, 'asc')
+          .orderBy(v('value_number'), f.dir)
+          .orderBy(v('value_date'), f.dir)
+          .orderBy(v('value_bool'), f.dir)
+          .orderBy(v('value_text'), f.dir);
+      } else qb = qb.orderBy('items.name', f.dir);
   }
   if (f.sort !== 'name') qb = qb.orderBy('items.name', 'asc');
   return qb.orderBy('items.id', 'asc');

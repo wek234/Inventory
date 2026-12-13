@@ -1,0 +1,1 @@
+<datalist id="model-list"><% for (const m of it.models) { %><option value="<%= m %>"></option><% } %></datalist>

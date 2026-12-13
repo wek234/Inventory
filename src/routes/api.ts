@@ -2,6 +2,7 @@
 // Jeton « lecture » : GET uniquement. Jeton « écriture » (administrateurs) : création, modification, corbeille.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { resolveBrand, ensureBrand, cleanBrand, pruneUnusedBrands } from '../services/brands.js';
+import { resolveModel, cleanModel } from '../services/models.js';
 import { db, AttrType } from '../db.js';
 import { loadTree, Tree } from '../services/tree.js';
 import { effectiveDefs, parseValue, displayValue, replaceItemValues, ValueInput, isAttrType } from '../services/attributes.js';
@@ -137,6 +138,19 @@ async function canonicalBrand(row: Record<string, unknown>) {
   row.brand = r?.caseFixed ? r.name : b;
 }
 
+// Modèle : même mot à la casse près qu'un modèle connu de la même marque → orthographe de référence.
+async function canonicalModel(row: Record<string, unknown>, currentBrand: string | null) {
+  if (typeof row.model !== 'string') return;
+  const m = cleanModel(row.model);
+  if (!m) {
+    row.model = null;
+    return;
+  }
+  const brand = typeof row.brand === 'string' ? row.brand : currentBrand;
+  const r = brand ? await resolveModel(brand, m) : null;
+  row.model = r?.caseFixed ? r.name : m;
+}
+
 export async function apiRoutes(app: FastifyInstance) {
   app.get('/', async () => ({
     api: 'Inventaire',
@@ -186,6 +200,7 @@ export async function apiRoutes(app: FastifyInstance) {
     const errors = [...r.errors, ...v.errors];
     if (errors.length) return bad(reply, errors.join(' ; '), 422);
     await canonicalBrand(r.row);
+    await canonicalModel(r.row, null);
     const newId = await db.transaction().execute(async (trx) => {
       const ins = await trx.insertInto('items').values(r.row as any).executeTakeFirstOrThrow();
       const nid = Number(ins.insertId);
@@ -209,6 +224,7 @@ export async function apiRoutes(app: FastifyInstance) {
     const errors = [...r.errors, ...v.errors];
     if (errors.length) return bad(reply, errors.join(' ; '), 422);
     await canonicalBrand(r.row);
+    await canonicalModel(r.row, cur.brand);
     await db.transaction().execute(async (trx) => {
       if (Object.keys(r.row).length) await trx.updateTable('items').set(r.row as any).where('id', '=', cur.id).execute();
       if (v.changed) await replaceItemValues(trx, cur.id, v.values);

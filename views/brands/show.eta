@@ -68,7 +68,7 @@
 
   <div class="stack">
     <section class="card">
-      <div class="card-head"><h2>Recherche sur Internet</h2></div>
+      <div class="card-head"><h2>Logo et recherche sur Internet</h2></div>
       <div class="card-body">
         <div class="kv">
           <div class="k">État</div><div class="v"><%= it.statusLabels[b.info_status] %></div>
@@ -88,6 +88,17 @@
         </form>
       </div>
       <% } else { %><div class="card-body section-split"><p class="small muted">Recherche désactivée sur ce serveur (BRAND_INFO=0).</p></div><% } %>
+      <div class="card-body section-split">
+        <form method="post" action="/marques/<%= b.id %>/logo" enctype="multipart/form-data" class="stack">
+          <input type="hidden" name="_csrf" value="<%= it.csrf %>">
+          <div class="field">
+            <label for="b-logo"><%= b.logo_name ? 'Remplacer le logo' : 'Envoyer un logo' %></label>
+            <input id="b-logo" name="logo" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,.svg" required>
+            <span class="hint">PNG, JPEG, WebP, GIF ou SVG ; réduit à 256 px. Un logo envoyé à la main n’est plus remplacé automatiquement.</span>
+          </div>
+          <div><button class="btn btn-sm" type="submit">Envoyer</button></div>
+        </form>
+      </div>
       <% if (b.logo_name) { %>
       <div class="card-body section-split">
         <form method="post" action="/marques/<%= b.id %>/logo/supprimer" data-confirm="Retirer le logo de « <%= b.name %> » ?"><input type="hidden" name="_csrf" value="<%= it.csrf %>"><button class="btn btn-sm" type="submit">Retirer le logo</button></form>

@@ -304,9 +304,13 @@ export async function featureRoutes(app: FastifyInstance) {
         ['Classement', '/classement', admin], ['Catégories', '/categories', admin], ['Emplacements', '/emplacements', admin], ['Statuts', '/statuts', admin], ['Marques', '/marques', admin],
         ['Administration', '/administration', admin], ['Comptes', '/administration/comptes', admin], ['Personnes', '/personnes', admin],
         ['Rangement (scanner)', '/rangement', admin], ['Historique', '/historique', admin], ['Import', '/import', admin], ['Export', '/export', admin],
-        ['Corbeille', '/corbeille', admin], ['Mon compte', '/compte', true],
+        ['Corbeille', '/corbeille', admin], ['À vérifier', '/verifier', admin], ['Statistiques', '/statistiques', admin], ['Mon compte', '/compte', true],
       ];
       for (const [label, href, ok] of pages) if (ok && matchesWordStart(label, q)) out.push({ type: 'Page', label, href });
+      if (req.user) {
+        const saved = await db.selectFrom('saved_filters').select(['name', 'query']).where('user_id', '=', req.user.id).execute();
+        for (const sf of saved.filter((x) => matchesWordStart(x.name, q)).slice(0, 4)) out.push({ type: 'Recherche', label: sf.name, href: `/objets?${sf.query}` });
+      }
     }
     return reply.header('Cache-Control', 'no-store').send({ resultats: out.slice(0, 20) });
   });

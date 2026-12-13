@@ -156,6 +156,23 @@ export interface LookupResult {
   context: string;
   /** Raison d'un échec, affichée sur la page de la marque. */
   reason: string | null;
+  /** Le nom est un produit ou une gamme d'un fabricant (« iMac » → Apple) : nom du fabricant. */
+  maker?: string | null;
+}
+
+/** « iMac », « MacBook » : un élément au nom exact qui a un fabricant (P176) ou une marque (P1716) est une gamme de produits. */
+async function productMaker(ents: any, ids: string[], name: string): Promise<string | null> {
+  for (const id of ids) {
+    const e = ents?.entities?.[id];
+    if (!e || e.missing || !exactName(e, name)) continue;
+    const maker = claimIds(e, 'P176')[0] ?? claimIds(e, 'P1716')[0];
+    if (maker) {
+      const m = await getJson({ action: 'wbgetentities', ids: maker, props: 'labels', languages: 'fr|en' });
+      const l = label(m?.entities?.[maker]);
+      if (l) return l.slice(0, 120);
+    }
+  }
+  return null;
 }
 
 /**
@@ -174,7 +191,10 @@ export async function lookupBrand(name: string, ctx?: BrandContext): Promise<Loo
     .filter((e) => e && !e.missing && isBrandLike(e))
     .map((e) => ({ e, exact: exactName(e, name), prefix: prefixName(e, name) }))
     .filter((c) => c.exact || c.prefix);
-  if (!candidates.length) return { info: null, context: context.summary, reason: 'aucune entreprise ou marque de ce nom sur Wikidata' };
+  if (!candidates.length) {
+    const maker = await productMaker(ents, ids, name);
+    return { info: null, context: context.summary, reason: maker ? `« ${name} » est un produit ou une gamme de ${maker}, pas une marque` : 'aucune entreprise ou marque de ce nom sur Wikidata', maker };
+  }
 
   // Texte de chaque candidat : description, secteur (P452), nature (P31), produits (P1056).
   const labels = await labelsOf(candidates.flatMap((c) => [...claimIds(c.e, 'P452'), ...claimIds(c.e, 'P31'), ...claimIds(c.e, 'P1056')]));
@@ -241,7 +261,7 @@ export async function refreshBrand(brandId: number, force = false): Promise<'ok'
       // (une fiche saisie à la main n'est jamais vidée)
       const wasAuto = !!b.wikidata_id && b.info_status !== 'manual';
       const clear = wasAuto ? { wikidata_id: null, description: null, website: null, country: null, logo_name: null } : {};
-      await db.updateTable('brands').set({ ...clear, info_status: 'notfound', info_checked_at: new Date(), info_error: r.reason, info_context: r.context || null }).where('id', '=', b.id).execute();
+      await db.updateTable('brands').set({ ...clear, info_status: 'notfound', info_checked_at: new Date(), info_error: r.reason, info_context: r.context || null, maker_hint: r.maker ?? null }).where('id', '=', b.id).execute();
       if (wasAuto) await removeLogo(b.logo_name);
       return 'notfound';
     }
@@ -263,6 +283,7 @@ export async function refreshBrand(brandId: number, force = false): Promise<'ok'
         info_checked_at: new Date(),
         info_error: null,
         info_context: r.context || null,
+        maker_hint: null,
       })
       .where('id', '=', b.id)
       .execute();

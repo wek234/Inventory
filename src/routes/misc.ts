@@ -111,7 +111,12 @@ export async function miscRoutes(app: FastifyInstance) {
       .orderBy('items.id', 'desc')
       .limit(10)
       .execute();
+    const { computeStats, columnChart } = await import('../services/stats.js');
+    const st = await computeStats();
     return render(req, reply, 'dashboard', {
+      statsMonths: columnChart(st.months.map((m) => ({ label: m.label, n: m.n })), { height: 110, labelEvery: 2 }),
+      statsAdded: st.months.reduce((s, m) => s + m.n, 0),
+      topBrands: st.brands.slice(0, 5),
       title: 'Tableau de bord',
       total,
       units: Number(totals.units ?? 0),
@@ -126,6 +131,18 @@ export async function miscRoutes(app: FastifyInstance) {
       incomplete,
       neverPrinted,
       recent: recent.map((r) => ({ ...r, locationPath: r.location_id ? locs.byId.get(r.location_id)?.path : null })),
+    });
+  });
+
+  // ---- Statistiques ----
+  app.get('/statistiques', async (req, reply) => {
+    const { computeStats, columnChart } = await import('../services/stats.js');
+    const stats = await computeStats();
+    return render(req, reply, 'stats', {
+      title: 'Statistiques',
+      stats,
+      monthsChart: columnChart(stats.months.map((m) => ({ label: m.label, n: m.n }))),
+      yearsChart: columnChart(stats.years.bars, { labelEvery: stats.years.bars.length > 24 ? 2 : 1 }),
     });
   });
 

@@ -1,0 +1,102 @@
+<% layout('/layout') %>
+<% const c = it.checks; const enc = encodeURIComponent; %>
+<div class="page-head">
+  <div>
+    <h1>À vérifier</h1>
+    <p class="muted small"><%= c.total ? it.h.plural(c.total, 'point à vérifier', 'points à vérifier') : 'Rien à signaler.' %> « Ce n’est pas un problème » retire un point de la liste.</p>
+  </div>
+</div>
+<div class="stack">
+
+<% if (c.unclassified.noCategory || c.unclassified.noLocation || c.unclassified.toSort) { %>
+<section class="card" id="classement">
+  <div class="card-head"><h2>Fiches à classer</h2></div>
+  <ul class="list">
+    <% if (c.unclassified.noCategory) { %><li><span><%= it.h.plural(c.unclassified.noCategory, 'fiche', 'fiches') %> sans catégorie</span><a class="btn btn-sm" href="/objets?reset=1&amp;cat=none">Voir et classer</a></li><% } %>
+    <% if (c.unclassified.noLocation) { %><li><span><%= it.h.plural(c.unclassified.noLocation, 'fiche', 'fiches') %> sans emplacement</span><a class="btn btn-sm" href="/objets?reset=1&amp;loc=none">Voir et classer</a></li><% } %>
+    <% if (c.unclassified.toSort) { %><li><span><%= it.h.plural(c.unclassified.toSort, 'fiche', 'fiches') %> dans « À classer »</span><a class="btn btn-sm" href="/objets?reset=1&amp;loc=<%= c.unclassified.toSortId %>">Voir et classer</a></li><% } %>
+  </ul>
+  <div class="card-body pt-0"><p class="small muted">Dans la liste, cochez les fiches puis « Modifier la sélection » pour leur donner une catégorie ou un emplacement d’un coup.</p></div>
+</section>
+<% } %>
+
+<% if (c.brandsAsModels.length) { %>
+<section class="card" id="marques">
+  <div class="card-head"><h2>Marques qui sont des produits</h2><span class="muted small"><%= c.brandsAsModels.length %></span></div>
+  <div class="card-body stack">
+    <p class="small muted">Ces « marques » ressemblent à des gammes de produits (iMac, Yoga…). Indiquez la vraie marque : leurs objets la prennent, et l’ancien nom passe au début du modèle (« iMac » + « G3 » donne le modèle « iMac G3 »).</p>
+    <% for (const b of c.brandsAsModels) { %>
+    <form method="post" action="/verifier/marque-modele" class="check-row">
+      <input type="hidden" name="_csrf" value="<%= it.csrf %>">
+      <input type="hidden" name="brand_id" value="<%= b.id %>">
+      <div>
+        <div><a class="title" href="/marques/<%= b.id %>"><%= b.name %></a> <span class="muted small"><%= it.h.plural(b.count, 'objet', 'objets') %></span></div>
+        <div class="small muted"><%= b.reason %></div>
+        <div class="small"><%= b.examples.join(' ; ') %></div>
+      </div>
+      <div class="check-actions">
+        <label class="sr-only" for="nb-<%= b.id %>">Vraie marque de « <%= b.name %> »</label>
+        <input id="nb-<%= b.id %>" name="new_brand" type="text" value="<%= b.maker || '' %>" list="all-brands" placeholder="Vraie marque, ex. Apple" required maxlength="120">
+        <label class="check small"><input type="checkbox" name="prefix" value="1" checked> « <%= b.name %> » au début du modèle</label>
+        <div class="row">
+          <button class="btn btn-sm btn-primary" type="submit">Corriger</button>
+          <button class="btn btn-sm" type="submit" formaction="/verifier/ignorer" formnovalidate name="key" value="brandmodel:<%= b.name %>">C’est bien une marque</button>
+        </div>
+      </div>
+    </form>
+    <% } %>
+    <datalist id="all-brands"><% for (const n of it.brands) { %><option value="<%= n %>"></option><% } %></datalist>
+  </div>
+</section>
+<% } %>
+
+<% if (c.models.length) { %>
+<section class="card" id="modeles">
+  <div class="card-head"><h2>Modèles à uniformiser</h2><span class="muted small"><%= c.models.length %></span></div>
+  <div class="card-body stack">
+    <p class="small muted">Orthographes proches d’un même modèle, dans une même marque (les chiffres doivent être identiques). Choisissez celle à garder.</p>
+    <% for (const g of c.models) { %>
+    <form method="post" action="/verifier/modeles" class="brand-group">
+      <input type="hidden" name="_csrf" value="<%= it.csrf %>">
+      <input type="hidden" name="brand" value="<%= g.brand %>">
+      <% for (const m of g.models) { %><input type="hidden" name="m" value="<%= m.model %>"><% } %>
+      <div class="brand-group-kind"><strong><%= g.brand %></strong><br><span class="badge <%= g.kind === 'casse' ? 'badge-bleu' : 'badge-orange' %>"><%= g.kind === 'casse' ? 'Majuscules' : 'Orthographe proche' %></span></div>
+      <div class="brand-group-choices">
+        <% g.models.forEach((m, i) => { %>
+        <label class="choice choice-inline"><input type="radio" name="target" value="<%= m.model %>" <%= i === 0 ? 'checked' : '' %>><span><strong><%= m.model %></strong><span class="muted small"><%= it.h.plural(m.n, 'objet', 'objets') %></span></span></label>
+        <% }) %>
+      </div>
+      <div class="row">
+        <button class="btn btn-primary btn-sm" type="submit">Uniformiser</button>
+        <% if (g.kind === 'proche') { %><button class="btn btn-sm" type="submit" formaction="/verifier/modeles/ignorer">Ce ne sont pas les mêmes</button><% } %>
+      </div>
+    </form>
+    <% } %>
+  </div>
+</section>
+<% } %>
+
+<% for (const [title, groups, anchor, hint] of [['N° de série en double', c.serials, 'series', 'Même n° de série pour la même marque : doublon, ou erreur de saisie.'], ['Noms en double', c.names, 'noms', 'Plusieurs fiches portent exactement le même nom.']]) { if (!groups.length) continue; %>
+<section class="card" id="<%= anchor %>">
+  <div class="card-head"><h2><%= title %></h2><span class="muted small"><%= groups.length %></span></div>
+  <div class="card-body stack">
+    <p class="small muted"><%= hint %></p>
+    <% for (const g of groups) { %>
+    <div class="check-row">
+      <div>
+        <div><strong><%= g.label %></strong> <span class="muted small"><%= it.h.plural(g.items.length, 'fiche', 'fiches') %></span></div>
+        <ul class="plain small">
+          <% for (const i of g.items) { %><li><a href="/objets/<%= i.id %>"><%= i.name %></a> <span class="muted"><%= [i.brand, i.model, i.serial].filter(Boolean).join(' · ') %></span></li><% } %>
+        </ul>
+      </div>
+      <div class="check-actions">
+        <form method="post" action="/verifier/ignorer"><input type="hidden" name="_csrf" value="<%= it.csrf %>"><input type="hidden" name="key" value="<%= g.key %>"><button class="btn btn-sm" type="submit">Ce n’est pas un problème</button></form>
+      </div>
+    </div>
+    <% } %>
+  </div>
+</section>
+<% } %>
+
+<% if (!c.total) { %><section class="card"><div class="card-body"><p class="muted">Aucun doublon, aucune fiche à classer, aucune marque ou aucun modèle à uniformiser.</p></div></section><% } %>
+</div>

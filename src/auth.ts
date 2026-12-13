@@ -36,7 +36,7 @@ const ANON_CSRF_COOKIE = config.cookieSecure ? '__Host-inv_csrf' : 'inv_csrf';
 const PENDING_MINUTES = 10;
 
 // Routes acceptant un formulaire multipart (envoi de fichiers) : elles appellent checkMultipartCsrf().
-const MULTIPART_ROUTES = [/^\/objets\/\d+\/fichiers$/, /^\/import$/];
+const MULTIPART_ROUTES = [/^\/objets\/\d+\/fichiers$/, /^\/import$/, /^\/marques\/\d+\/logo$/];
 
 // Vérifie le premier champ « _csrf » d'un formulaire multipart.
 export function checkMultipartCsrf(req: FastifyRequest, value: unknown): boolean {
@@ -45,8 +45,8 @@ export function checkMultipartCsrf(req: FastifyRequest, value: unknown): boolean
 }
 
 // Ce qu'un compte en lecture seule peut faire.
-const READ_ONLY_DENY_GET = [/^\/marques(?!\/\d+\/logo$)/, /^\/parametres/, /^\/classement/, /^\/emplacements/, /^\/categories/, /^\/statuts/, /^\/personnes/, /^\/historique/, /^\/import/, /^\/export/, /^\/etiquettes/, /\/etiquette$/, /^\/administration/, /^\/corbeille/, /^\/rangement/, /^\/objets\/nouveau/, /^\/objets\/masse/, /^\/objets\/formulaire/, /\/modifier$/];
-const READ_ONLY_ALLOW_POST = [/^\/logout$/, /^\/compte\//, /^\/login\//, /^\/auth\//];
+const READ_ONLY_DENY_GET = [/^\/marques(?!\/\d+\/logo$)/, /^\/parametres/, /^\/classement/, /^\/verifier/, /^\/statistiques/, /^\/emplacements/, /^\/categories/, /^\/statuts/, /^\/personnes/, /^\/historique/, /^\/import/, /^\/export/, /^\/etiquettes/, /\/etiquette$/, /^\/administration/, /^\/corbeille/, /^\/rangement/, /^\/objets\/nouveau/, /^\/objets\/masse/, /^\/objets\/formulaire/, /\/modifier$/];
+const READ_ONLY_ALLOW_POST = [/^\/logout$/, /^\/compte\//, /^\/login\//, /^\/auth\//, /^\/objets\/colonnes$/, /^\/objets\/recherches(\/\d+\/supprimer)?$/];
 function readOnlyAllowed(method: string, path: string) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return !READ_ONLY_DENY_GET.some((re) => re.test(path));
   return READ_ONLY_ALLOW_POST.some((re) => re.test(path));
