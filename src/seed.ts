@@ -1,5 +1,6 @@
 // Données initiales (exemples modifiables dans l'interface). N'insère rien si les tables contiennent déjà des données.
 import { db, AttrType } from './db.js';
+import { PHONE_ROOT, PHONE_CHILDREN, PhoneCategory } from './phones.js';
 
 export const STATUS_COLORS = ['gris', 'vert', 'jaune', 'orange', 'rouge', 'bleu', 'violet'] as const;
 
@@ -17,7 +18,8 @@ const STATUSES: [string, string][] = [
 // Un seul emplacement de départ : les autres se créent dans l'interface (Emplacements).
 const LOCATIONS = ['À classer'];
 
-type DefSeed = [string, AttrType, string | null, string[] | null];
+// nom, type, unité, options, facultative (non comptée dans la complétude)
+type DefSeed = [string, AttrType, string | null, string[] | null, boolean?];
 interface CatSeed {
   name: string;
   defs?: DefSeed[];
@@ -30,6 +32,11 @@ const storage = (n: number): DefSeed[] => [
   [`Stockage ${n} type`, 'select', null, STORAGE_TYPES],
   [`Stockage ${n} modèle`, 'text', null, null],
 ];
+
+const phoneCat = (c: PhoneCategory): CatSeed => ({
+  name: c.name,
+  defs: c.defs.map((d): DefSeed => [d.name, d.type, d.unit ?? null, d.options ?? null, d.optional]),
+});
 
 const CATEGORIES: CatSeed[] = [
   {
@@ -62,6 +69,7 @@ const CATEGORIES: CatSeed[] = [
     ],
     children: [{ name: 'Portables' }, { name: 'Fixes' }, { name: 'Serveurs' }],
   },
+  { ...phoneCat(PHONE_ROOT), children: PHONE_CHILDREN.map(phoneCat) },
 ];
 
 async function isEmpty(table: 'statuses' | 'locations' | 'categories') {
@@ -85,10 +93,10 @@ export async function seed() {
     const insert = async (c: CatSeed, parent: number | null) => {
       const r = await db.insertInto('categories').values({ name: c.name, parent_id: parent }).executeTakeFirstOrThrow();
       const id = Number(r.insertId);
-      for (const [i, [name, type, unit, options]] of (c.defs ?? []).entries()) {
+      for (const [i, [name, type, unit, options, optional]] of (c.defs ?? []).entries()) {
         await db
           .insertInto('attribute_defs')
-          .values({ category_id: id, name, type, unit, options: options ? JSON.stringify(options) : null, sort_order: i })
+          .values({ category_id: id, name, type, unit, options: options ? JSON.stringify(options) : null, sort_order: i, optional: optional ? 1 : 0 })
           .execute();
       }
       for (const ch of c.children ?? []) await insert(ch, id);

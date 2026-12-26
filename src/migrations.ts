@@ -1,6 +1,7 @@
 // Migrations du schéma. Chaque migration est appliquée une seule fois (table kysely_migration).
 import { Kysely, sql } from 'kysely';
 import { Migrator, Migration, MigrationProvider } from 'kysely/migration';
+import type { PhoneCategory } from './phones.js';
 
 const m001: Migration = {
   async up(db: Kysely<any>) {
@@ -329,9 +330,54 @@ const m006: Migration = {
   },
 };
 
+// 1.8 : téléphones fixes, portables et tablettes (catégorie « Téléphonie » et ses caractéristiques).
+// N'ajoute que ce qui manque : aucune catégorie, caractéristique ou valeur existante n'est modifiée.
+const m007: Migration = {
+  async up(db) {
+    const { PHONE_ROOT, PHONE_CHILDREN } = await import('./phones.js');
+    type Cat = { id: number; parent_id: number | null; name: string };
+    const cats = (await sql<Cat>`SELECT id, parent_id, name FROM categories ORDER BY id`.execute(db)).rows;
+    // Base neuve : les données initiales (seed), lancées juste après, créent toutes les catégories.
+    if (!cats.length) return;
+
+    const key = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+    const subtree = (id: number): number[] => [id, ...cats.filter((c) => c.parent_id === id).flatMap((c) => subtree(c.id))];
+    const ensure = async (c: PhoneCategory, parentId: number | null): Promise<number> => {
+      const siblings = cats.filter((x) => x.parent_id === parentId);
+      for (const n of [c.name, ...c.aliases]) {
+        const found = siblings.find((x) => key(x.name) === key(n));
+        if (found) return found.id;
+      }
+      const r = await sql`INSERT INTO categories (name, parent_id) VALUES (${c.name}, ${parentId})`.execute(db);
+      const id = Number(r.insertId);
+      cats.push({ id, parent_id: parentId, name: c.name });
+      return id;
+    };
+    // Un nom de caractéristique est unique dans une branche : ancêtres et sous-catégories compris.
+    const addDefs = async (c: PhoneCategory, catId: number, ancestors: number[]) => {
+      const branch = [...ancestors, ...subtree(catId)];
+      const rows = (await sql<{ category_id: number; name: string; sort_order: number }>`SELECT category_id, name, sort_order FROM attribute_defs WHERE category_id IN (${sql.join(branch)})`.execute(db)).rows;
+      const taken = new Set(rows.map((r) => key(r.name)));
+      let sort = rows.filter((r) => r.category_id === catId).reduce((m, r) => Math.max(m, r.sort_order), -1) + 1;
+      for (const d of c.defs) {
+        if (taken.has(key(d.name))) continue;
+        await sql`INSERT INTO attribute_defs (category_id, name, type, unit, options, sort_order, optional)
+          VALUES (${catId}, ${d.name}, ${d.type}, ${d.unit ?? null}, ${d.options ? JSON.stringify(d.options) : null}, ${sort++}, ${d.optional ? 1 : 0})`.execute(db);
+      }
+    };
+
+    const root = await ensure(PHONE_ROOT, null);
+    await addDefs(PHONE_ROOT, root, []);
+    for (const c of PHONE_CHILDREN) await addDefs(c, await ensure(c, root), [root]);
+  },
+  async down() {
+    throw new Error('Pas de retour arrière automatique');
+  },
+};
+
 class Provider implements MigrationProvider {
   async getMigrations() {
-    return { '001_init': m001, '002_dashboard': m002, '003_v14': m003, '004_marques': m004, '005_marques_contexte': m005, '006_v17': m006 };
+    return { '001_init': m001, '002_dashboard': m002, '003_v14': m003, '004_marques': m004, '005_marques_contexte': m005, '006_v17': m006, '007_telephonie': m007 };
   }
 }
 

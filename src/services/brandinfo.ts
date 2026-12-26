@@ -91,6 +91,13 @@ const DOMAINS: Domain[] = [
     triggers: ['hi-fi', 'hifi', 'audio', 'son', 'enceinte', 'enceintes', 'ampli', 'amplis', 'amplificateur', 'platine', 'platines', 'tuner', 'haut-parleur', 'haut-parleurs', 'casque', 'k7', 'cassette', 'vinyle', 'lecteur cd', 'micro', 'sono', 'sources', 'preampli', 'subwoofer', 'caisson'],
     keywords: ['audio', 'son', 'sonore', 'haut-parleur', 'haut-parleurs', 'enceinte', 'enceintes', 'hi-fi', 'hifi', 'haute fidélité', 'acoustique', 'amplificateur', 'loudspeaker', 'loudspeakers', 'speaker', 'speakers', 'sound', 'stereo', 'stéréo', 'électroacoustique', 'musique', 'music', 'radio', 'électronique', 'electronics', 'electronic', 'audiovisuel'],
   },
+  // Avant l'informatique : à égalité (« fixes », « portables »), la téléphonie l'emporte.
+  {
+    id: 'telephonie',
+    label: 'téléphonie',
+    triggers: ['téléphonie', 'téléphone', 'téléphones', 'smartphone', 'smartphones', 'iphone', 'gsm', 'dect', 'voip', 'combiné'],
+    keywords: ['téléphone', 'téléphones', 'téléphonie', 'telephone', 'telephones', 'phone', 'phones', 'smartphone', 'smartphones', 'téléphone mobile', 'mobile phone', 'mobile phones', 'télécommunications', 'télécommunication', 'telecommunications', 'telecommunication', 'telecom', 'électronique', 'electronics', 'electronic', 'technologie', 'technology', 'informatique', 'computer'],
+  },
   {
     id: 'informatique',
     label: 'informatique',
